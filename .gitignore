@@ -1,0 +1,24 @@
+.env
+.songs_md5_cache.json
+__pycache__/
+**/__pycache__/
+*.pyc
+py-engine/.venv/
+gui-desktop/config.json
+gui-desktop/crash.log
+webui/server/.uploads/
+webui/client/node_modules/
+webui/client/dist/
+*.mp4
+*.f32
+*.wav
+*.pcm
+*.log
+output/
+Ref/
+referensi/
+External Runtime, Browser/
+go-engine/go-engine.exe
+mercuryc-engine/mercuryc-engine.exe
+tools/sc-pp-bridge/bin/
+tools/sc-pp-bridge/obj/

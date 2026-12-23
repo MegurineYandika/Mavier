@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --brand-accent: #ff66aa;
+  --scrollbar-thumb: #3b4b75;
+  --scrollbar-track: #101423;
+  accent-color: var(--brand-accent);
+  font-family: "Noto Sans CJK JP", "Yu Gothic UI", "Meiryo", "Segoe UI", system-ui, sans-serif;
+}
+
+.studio-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .studio-scroll {
+    scrollbar-width: auto;
+  }
+  .studio-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .studio-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 4px;
+  }
+  .studio-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}

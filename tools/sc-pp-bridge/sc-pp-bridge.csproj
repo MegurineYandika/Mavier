@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <OutputPath>bin\</OutputPath>
+    <SCBinDir>..\..\External Runtime, Browser\StreamCompanion</SCBinDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="PpCalculator">
+      <HintPath>$(SCBinDir)\PpCalculator.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="PpCalculatorTypes">
+      <HintPath>$(SCBinDir)\PpCalculatorTypes.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="osu.Game">
+      <HintPath>$(SCBinDir)\osu.Game.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="osu.Game.Rulesets.Mania">
+      <HintPath>$(SCBinDir)\osu.Game.Rulesets.Mania.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
