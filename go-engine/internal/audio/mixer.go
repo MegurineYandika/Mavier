@@ -75,6 +75,9 @@ func loadHitsoundBank(bm *beatmap.Beatmap, skinDir string) map[string][]float32 
 		"normal-hitnormal", "normal-hitwhistle", "normal-hitfinish", "normal-hitclap",
 		"soft-hitnormal", "soft-hitwhistle", "soft-hitfinish", "soft-hitclap",
 		"drum-hitnormal", "drum-hitwhistle", "drum-hitfinish", "drum-hitclap",
+		"taiko-normal-hitnormal", "taiko-normal-hitwhistle", "taiko-normal-hitfinish", "taiko-normal-hitclap",
+		"taiko-soft-hitnormal", "taiko-soft-hitwhistle", "taiko-soft-hitfinish", "taiko-soft-hitclap",
+		"taiko-drum-hitnormal", "taiko-drum-hitwhistle", "taiko-drum-hitfinish", "taiko-drum-hitclap",
 	}
 	exts := []string{".wav", ".ogg", ".mp3"}
 	for _, d := range dirs {
@@ -157,11 +160,39 @@ func BuildMixedPCM(
 		}
 	}
 
+	isTaiko := bm.Mode == 1
+	resolveSample := func(setName, suffix string) []float32 {
+		if isTaiko {
+			for _, key := range []string{
+				"taiko-" + setName + "-" + suffix,
+				"taiko-drum-" + suffix,
+				"taiko-normal-" + suffix,
+				setName + "-" + suffix,
+				"drum-" + suffix,
+				"normal-" + suffix,
+			} {
+				if s := bank[key]; len(s) > 0 {
+					return s
+				}
+			}
+			return nil
+		}
+		if s := bank[setName+"-"+suffix]; len(s) > 0 {
+			return s
+		}
+		return bank["normal-"+suffix]
+	}
+
 	for _, ev := range audioEvents {
 		vSec := ((ev.TimeMs - videoStartMapMs) / rate) / 1000.0
 		frameIdx := int(math.Round(vSec * float64(SampleRate)))
 		if frameIdx < 0 || frameIdx >= totalFrames {
 			continue
+		}
+
+		sname := setNames[ev.SampleSet]
+		if sname == "" {
+			sname = "normal"
 		}
 
 		var sample []float32
@@ -174,11 +205,10 @@ func BuildMixedPCM(
 			}
 		}
 		if len(sample) == 0 {
-			sname := setNames[ev.SampleSet]
-			if sname == "" {
-				sname = "normal"
+			sample = resolveSample(sname, "hitnormal")
+			if len(sample) == 0 {
+				sample = bank["drum-hitnormal"]
 			}
-			sample = bank[sname+"-hitnormal"]
 			if len(sample) == 0 {
 				sample = bank["normal-hitnormal"]
 			}
@@ -191,11 +221,14 @@ func BuildMixedPCM(
 			vol = 1.0
 		}
 		gain := float32(vol * 0.45)
-		addSample(sample, frameIdx, gain*0.8)
 
 		aname := setNames[ev.AdditionSet]
 		if aname == "" {
-			aname = "normal"
+			if isTaiko {
+				aname = sname
+			} else {
+				aname = "normal"
+			}
 		}
 		additions := []struct {
 			bit    int
@@ -206,16 +239,20 @@ func BuildMixedPCM(
 			{4, "hitfinish", 1.0},
 			{8, "hitclap", 0.85},
 		}
+		playedKat := false
 		for _, ad := range additions {
 			if (ev.Hitsound & ad.bit) != 0 {
-				ap := bank[aname+"-"+ad.suffix]
-				if len(ap) == 0 {
-					ap = bank["normal-"+ad.suffix]
-				}
+				ap := resolveSample(aname, ad.suffix)
 				if len(ap) > 0 {
 					addSample(ap, frameIdx, gain*ad.weight)
+					if ad.bit == 2 || ad.bit == 8 {
+						playedKat = true
+					}
 				}
 			}
+		}
+		if !isTaiko || !playedKat {
+			addSample(sample, frameIdx, gain*0.8)
 		}
 	}
 

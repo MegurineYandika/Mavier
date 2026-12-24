@@ -86,6 +86,8 @@ export interface InspectResponse {
   replay_path: string;
   has_map: boolean;
   has_replay: boolean;
+  mode?: number;
+  mode_name?: string;
   md5_match: boolean | null;
   title_unicode: string;
   artist_unicode: string;

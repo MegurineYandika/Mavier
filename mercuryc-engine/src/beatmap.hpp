@@ -15,6 +15,9 @@ struct TimingPoint {
     int volume = 100;
     bool uninherited = true;
     int effects = 0;
+    bool kiai = false;
+    double base_beat_length = 500.0;
+    double sv_multiplier = 1.0;
 };
 
 struct HitObject {
@@ -25,6 +28,18 @@ struct HitObject {
     int hit_sound = 0;
     double start_scroll = 0.0;
     double end_scroll = 0.0;
+    // Raw osu! fields for Taiko & Catch conversion
+    double raw_x = 0.0;
+    double raw_y = 0.0;
+    int type = 0;
+    bool new_combo = false;
+    char curve_type = 0;
+    std::vector<std::pair<double, double>> curve_points;
+    int slides = 1;
+    double pixel_length = 0.0;
+    std::vector<int> edge_sounds;
+    int sample_set = 0;
+    double volume = 0.0;
 };
 
 struct ScrollSegment {
@@ -52,15 +67,20 @@ struct Beatmap {
     std::string version;
 
     int key_count = 4;
+    float circle_size = 4.0f;
+    float approach_rate = 5.0f;
+    bool approach_rate_set = false;
     double overall_difficulty = 8.0;
     double hp_drain = 5.0;
     double slider_multiplier = 1.4;
+    float slider_tick_rate = 1.0f;
     std::string bg_filename;
 
     std::vector<TimingPoint> timing_points;
     std::vector<HitObject> hit_objects;
     std::vector<double> prefix_max_end_scroll;
     std::vector<ScrollSegment> scroll_segments;
+    std::vector<double> barline_times;
     std::vector<double> barline_scrolls;
 
     double first_object_time = 0.0;
@@ -69,6 +89,7 @@ struct Beatmap {
     std::string display_title() const { return title_unicode.empty() ? title : title_unicode; }
     std::string display_artist() const { return artist_unicode.empty() ? artist : artist_unicode; }
     double scroll_at(double time_ms) const;
+    TimingPoint timing_at(double time_ms) const;
     std::pair<size_t, size_t> visible_scroll_range(double min_scroll, double max_scroll) const;
 };
 

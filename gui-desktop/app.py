@@ -543,7 +543,7 @@ class DropZoneFrame(QFrame):
 class MavierDesktopApp(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Mavier — osu!mania Replay Renderer")
+        self.setWindowTitle("Mavier — Multi-Mode osu! Replay Renderer")
         self.resize(1120, 720)
         self.setMinimumSize(940, 620)
         self.setAcceptDrops(True)
@@ -585,7 +585,7 @@ class MavierDesktopApp(QMainWindow):
         # Header
         hdr = QLabel("MAVIER")
         hdr.setStyleSheet("font-size: 16px; font-weight: 800; letter-spacing: 1.5px; color: #F3F4F6;")
-        sub = QLabel("osu!mania Replay Renderer")
+        sub = QLabel("osu!mania • osu!taiko • osu!catch Replay Renderer")
         sub.setObjectName("Muted")
         left_layout.addWidget(hdr)
         left_layout.addWidget(sub)
@@ -824,8 +824,19 @@ class MavierDesktopApp(QMainWindow):
         meta_lay.setContentsMargins(18, 16, 18, 16)
         meta_lay.setSpacing(12)
 
+        meta_hdr_row = QHBoxLayout()
+        meta_hdr_row.setSpacing(8)
         meta_hdr = QLabel("BEATMAP & REPLAY")
         meta_hdr.setObjectName("SectionTitle")
+        self.lbl_mode_badge = QLabel("")
+        self.lbl_mode_badge.setVisible(False)
+        self.lbl_mode_badge.setStyleSheet(
+            "padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;"
+        )
+        meta_hdr_row.addWidget(meta_hdr)
+        meta_hdr_row.addStretch(1)
+        meta_hdr_row.addWidget(self.lbl_mode_badge)
+
         self.lbl_title = QLabel("No replay loaded")
         self.lbl_title.setObjectName("MetaTitle")
         self.lbl_title.setWordWrap(True)
@@ -833,14 +844,14 @@ class MavierDesktopApp(QMainWindow):
         self.lbl_sub.setObjectName("MetaSub")
         self.lbl_sub.setWordWrap(True)
 
-        meta_lay.addWidget(meta_hdr)
+        meta_lay.addLayout(meta_hdr_row)
         meta_lay.addWidget(self.lbl_title)
         meta_lay.addWidget(self.lbl_sub)
 
         # Clean neutral stat grid
         stat_grid = QGridLayout()
         stat_grid.setSpacing(12)
-        self.stat_keymode = self._make_stat_cell(stat_grid, 0, 0, "KEYMODE", "--")
+        self.stat_keymode_title, self.stat_keymode = self._make_stat_cell_pair(stat_grid, 0, 0, "KEYMODE", "--")
         self.stat_mods = self._make_stat_cell(stat_grid, 0, 1, "MODS", "NM")
         self.stat_sr = self._make_stat_cell(stat_grid, 0, 2, "STAR RATING", "--")
         self.stat_pp = self._make_stat_cell(stat_grid, 0, 3, "EST. PP", "--")
@@ -915,7 +926,9 @@ class MavierDesktopApp(QMainWindow):
         right_layout.addWidget(prog_card, 1)
         main_layout.addWidget(right_panel, 1)
 
-    def _make_stat_cell(self, grid: QGridLayout, row: int, col: int, title: str, initial: str) -> QLabel:
+    def _make_stat_cell_pair(
+        self, grid: QGridLayout, row: int, col: int, title: str, initial: str
+    ) -> tuple[QLabel, QLabel]:
         box = QWidget()
         box.setStyleSheet("background-color: #14161A; border: 1px solid #262932; border-radius: 6px;")
         lay = QVBoxLayout(box)
@@ -930,6 +943,10 @@ class MavierDesktopApp(QMainWindow):
         lay.addWidget(t)
         lay.addWidget(v)
         grid.addWidget(box, row, col)
+        return t, v
+
+    def _make_stat_cell(self, grid: QGridLayout, row: int, col: int, title: str, initial: str) -> QLabel:
+        _, v = self._make_stat_cell_pair(grid, row, col, title, initial)
         return v
 
     def _add_adv_header(self, layout: QVBoxLayout, text: str) -> None:
@@ -1565,11 +1582,36 @@ class MavierDesktopApp(QMainWindow):
 
         if not meta.get("ok"):
             err = meta.get("error", "")
+            self.lbl_mode_badge.setVisible(False)
             self.lbl_title.setText("Beatmap not matched")
             self.lbl_sub.setText(err or "Please select the matching .osu file manually.")
             if err:
                 self._append_log(f"[Inspect] {err}")
             return
+
+        mode = int(meta.get("mode") if meta.get("mode") is not None else 3)
+        mode_name = str(
+            meta.get("mode_name")
+            or {0: "osu!standard", 1: "osu!taiko", 2: "osu!catch", 3: "osu!mania"}.get(mode, f"mode-{mode}")
+        )
+        if mode == 1:
+            badge_qss = (
+                "background-color: rgba(245, 158, 11, 0.20); border: 1px solid rgba(251, 191, 36, 0.55); "
+                "color: #FDE68A; padding: 2px 9px; border-radius: 6px; font-size: 11px; font-weight: 700;"
+            )
+        elif mode == 2:
+            badge_qss = (
+                "background-color: rgba(16, 185, 129, 0.20); border: 1px solid rgba(52, 211, 153, 0.55); "
+                "color: #A7F3D0; padding: 2px 9px; border-radius: 6px; font-size: 11px; font-weight: 700;"
+            )
+        else:
+            badge_qss = (
+                "background-color: rgba(99, 102, 241, 0.22); border: 1px solid rgba(129, 140, 248, 0.55); "
+                "color: #C7D2FE; padding: 2px 9px; border-radius: 6px; font-size: 11px; font-weight: 700;"
+            )
+        self.lbl_mode_badge.setText(mode_name)
+        self.lbl_mode_badge.setStyleSheet(badge_qss)
+        self.lbl_mode_badge.setVisible(True)
 
         title = meta.get("title_unicode") or "Unknown Map"
         artist = meta.get("artist_unicode") or "Unknown Artist"
@@ -1590,8 +1632,16 @@ class MavierDesktopApp(QMainWindow):
             sub_txt += f"  •  {player_tag}"
         self.lbl_sub.setText(sub_txt)
 
-        kc = meta.get("key_count", 0)
-        self.stat_keymode.setText(f"{kc}K" if kc else "--")
+        if mode == 1:
+            self.stat_keymode_title.setText("RULESET")
+            self.stat_keymode.setText("TAIKO")
+        elif mode == 2:
+            self.stat_keymode_title.setText("RULESET")
+            self.stat_keymode.setText("CATCH")
+        else:
+            self.stat_keymode_title.setText("KEYMODE")
+            kc = meta.get("key_count", 0)
+            self.stat_keymode.setText(f"{kc}K" if kc else "--")
         badges = meta.get("mod_badges") or []
         self.stat_mods.setText(" ".join(badges) if badges else "NM")
         sr = float(meta.get("star_rating") or 0.0)

@@ -88,6 +88,23 @@ double Beatmap::scroll_at(double time_ms) const {
     return seg.start_scroll + (time_ms - seg.start_time) * seg.velocity;
 }
 
+TimingPoint Beatmap::timing_at(double time_ms) const {
+    if (timing_points.empty()) {
+        TimingPoint def;
+        def.base_beat_length = 500.0;
+        def.sv_multiplier = 1.0;
+        return def;
+    }
+    auto it = std::upper_bound(
+        timing_points.begin(),
+        timing_points.end(),
+        time_ms,
+        [](double t, const TimingPoint& tp) { return t < tp.time; }
+    );
+    if (it == timing_points.begin()) return timing_points.front();
+    return *std::prev(it);
+}
+
 std::pair<size_t, size_t> Beatmap::visible_scroll_range(double min_scroll, double max_scroll) const {
     if (hit_objects.empty()) return {0, 0};
     auto lo_it = std::lower_bound(prefix_max_end_scroll.begin(), prefix_max_end_scroll.end(), min_scroll);
@@ -160,10 +177,19 @@ bool parse_osu(const std::string& file_path, double scroll_speed, Beatmap& out, 
                 else if (k == "Creator") out.creator = v;
                 else if (k == "Version") out.version = v;
             } else if (section == "Difficulty") {
-                if (k == "CircleSize") out.key_count = std::clamp(static_cast<int>(std::lround(std::atof(v.c_str()))), 1, 10);
+                if (k == "CircleSize") {
+                    double cs_val = std::atof(v.c_str());
+                    out.circle_size = static_cast<float>(std::clamp(cs_val, 0.0, 18.0));
+                    out.key_count = std::clamp(static_cast<int>(std::lround(cs_val)), 1, 10);
+                }
                 else if (k == "OverallDifficulty") out.overall_difficulty = std::atof(v.c_str());
+                else if (k == "ApproachRate") {
+                    out.approach_rate = static_cast<float>(std::clamp(std::atof(v.c_str()), 0.0, 10.0));
+                    out.approach_rate_set = true;
+                }
                 else if (k == "HPDrainRate") out.hp_drain = std::atof(v.c_str());
                 else if (k == "SliderMultiplier") out.slider_multiplier = std::atof(v.c_str());
+                else if (k == "SliderTickRate") out.slider_tick_rate = static_cast<float>(std::atof(v.c_str()));
             }
         } else if (section == "Events") {
             auto parts = split_char(t, ',');
@@ -183,26 +209,81 @@ bool parse_osu(const std::string& file_path, double scroll_speed, Beatmap& out, 
             if (parts.size() > 6) tp.uninherited = (std::atoi(parts[6].c_str()) != 0);
             else tp.uninherited = (tp.beat_length > 0.0);
             if (parts.size() > 7) tp.effects = std::atoi(parts[7].c_str());
+            tp.kiai = (tp.effects & 1) != 0;
             out.timing_points.push_back(tp);
         } else if (section == "HitObjects") {
             auto parts = split_char(t, ',');
             if (parts.size() < 5) continue;
             double x = std::atof(parts[0].c_str());
+            double y = std::atof(parts[1].c_str());
             double start_t = std::atof(parts[2].c_str());
             int obj_type = std::atoi(parts[3].c_str());
             int hs = std::atoi(parts[4].c_str());
             int col = std::clamp(static_cast<int>(std::floor((x * out.key_count) / 512.0)), 0, out.key_count - 1);
+            bool is_slider = (obj_type & 2) != 0;
+            bool is_spinner = (obj_type & 8) != 0;
             bool is_hold = (obj_type & 128) != 0;
             double end_t = start_t;
+
+            HitObject ho;
+            ho.column = col;
+            ho.start_time = start_t;
+            ho.is_hold = is_hold;
+            ho.hit_sound = hs;
+            ho.raw_x = x;
+            ho.raw_y = y;
+            ho.type = obj_type;
+            ho.new_combo = (obj_type & 4) != 0;
+
+            std::string extras_str;
             if (is_hold && parts.size() >= 6) {
                 auto colon = parts[5].find(':');
                 std::string end_str = (colon == std::string::npos) ? parts[5] : parts[5].substr(0, colon);
+                if (colon != std::string::npos) extras_str = parts[5].substr(colon + 1);
                 double parsed_end = std::atof(end_str.c_str());
                 if (parsed_end > start_t) end_t = parsed_end;
-                else is_hold = false;
+                else ho.is_hold = false;
+            } else if (is_spinner && parts.size() >= 6) {
+                double parsed_end = std::atof(parts[5].c_str());
+                if (parsed_end > start_t) end_t = parsed_end;
+                if (parts.size() > 6) extras_str = trim(parts[6]);
+            } else if (is_slider && parts.size() >= 8) {
+                auto curve_toks = split_char(trim(parts[5]), '|');
+                if (!curve_toks.empty() && !curve_toks[0].empty()) {
+                    ho.curve_type = curve_toks[0][0];
+                }
+                for (size_t ci = 1; ci < curve_toks.size(); ++ci) {
+                    auto xy = split_char(curve_toks[ci], ':');
+                    if (xy.size() >= 2) {
+                        ho.curve_points.push_back({std::atof(xy[0].c_str()), std::atof(xy[1].c_str())});
+                    }
+                }
+                int sl = std::atoi(parts[6].c_str());
+                ho.slides = std::max(1, sl);
+                ho.pixel_length = std::atof(parts[7].c_str());
+                if (parts.size() > 8 && !trim(parts[8]).empty()) {
+                    for (const auto& es : split_char(trim(parts[8]), '|')) {
+                        ho.edge_sounds.push_back(std::atoi(es.c_str()));
+                    }
+                }
+                if (parts.size() > 10) extras_str = trim(parts[10]);
+            } else if (parts.size() > 5) {
+                extras_str = trim(parts[5]);
             }
-            out.hit_objects.push_back(HitObject{col, start_t, end_t, is_hold, hs, 0.0, 0.0});
+
+            if (!extras_str.empty()) {
+                auto ex = split_char(extras_str, ':');
+                if (ex.size() > 0 && !ex[0].empty()) ho.sample_set = std::atoi(ex[0].c_str());
+                if (ex.size() > 3 && !ex[3].empty()) ho.volume = std::atof(ex[3].c_str()) / 100.0;
+            }
+
+            ho.end_time = end_t;
+            out.hit_objects.push_back(std::move(ho));
         }
+    }
+
+    if (!out.approach_rate_set) {
+        out.approach_rate = static_cast<float>(out.overall_difficulty);
     }
 
     if (out.hit_objects.empty()) {
@@ -214,6 +295,28 @@ bool parse_osu(const std::string& file_path, double scroll_speed, Beatmap& out, 
         if (a.time != b.time) return a.time < b.time;
         return a.uninherited && !b.uninherited;
     });
+    {
+        double cur_bl = 500.0;
+        for (const auto& tp : out.timing_points) {
+            if (tp.uninherited && tp.beat_length > 0.0) {
+                cur_bl = tp.beat_length;
+                break;
+            }
+        }
+        double cur_sv_tp = 1.0;
+        for (auto& tp : out.timing_points) {
+            if (tp.uninherited && tp.beat_length > 0.0) {
+                cur_bl = tp.beat_length;
+                cur_sv_tp = 1.0;
+            } else if (!tp.uninherited && tp.beat_length < 0.0) {
+                cur_sv_tp = std::clamp(-100.0 / tp.beat_length, 0.01, 10.0);
+            } else {
+                cur_sv_tp = 1.0;
+            }
+            tp.base_beat_length = cur_bl;
+            tp.sv_multiplier = cur_sv_tp;
+        }
+    }
     std::sort(out.hit_objects.begin(), out.hit_objects.end(), [](const HitObject& a, const HitObject& b) {
         if (a.start_time != b.start_time) return a.start_time < b.start_time;
         return a.column < b.column;
@@ -315,9 +418,11 @@ bool parse_osu(const std::string& file_path, double scroll_speed, Beatmap& out, 
         double measure_ms = uninh[i].beat_length * std::max(1, uninh[i].meter);
         if (measure_ms < 50.0) continue;
         for (double bt = t0; bt <= t1 + 1.0; bt += measure_ms) {
+            out.barline_times.push_back(bt);
             out.barline_scrolls.push_back(out.scroll_at(bt));
         }
     }
+    std::sort(out.barline_times.begin(), out.barline_times.end());
     std::sort(out.barline_scrolls.begin(), out.barline_scrolls.end());
 
     return true;

@@ -1,11 +1,13 @@
 #include "audio.hpp"
 #include "beatmap.hpp"
+#include "catch_mode.hpp"
 #include "config.hpp"
 #include "difficulty.hpp"
 #include "renderer.hpp"
 #include "replay.hpp"
 #include "simulation.hpp"
 #include "skin.hpp"
+#include "taiko_mode.hpp"
 
 #include <windows.h>
 
@@ -133,18 +135,101 @@ int main(int argc, char** argv) {
 
     mc::TimedDifficulty timed_diff;
     mc::ResolvedMetadata meta = mc::resolve_metadata_and_pp(bm, rep, cli.offline, timed_diff);
-    mc::PlayerProfile prof1 = mc::fetch_player_profile(rep.player_name, cli.offline);
+    mc::PlayerProfile prof1 = mc::fetch_player_profile(rep.player_name, cli.offline, static_cast<int>(rep.mode));
     if (prof1.from_api) {
         std::printf("[osuapi] P1=%s global_rank=#%d country=%s(#%d) profile_pp=%.0f\n",
                     prof1.username.c_str(), prof1.global_rank, prof1.country_code.c_str(), prof1.country_rank, prof1.profile_pp);
     }
+
+    int effective_mode = static_cast<int>(rep.mode);
+    double rate = rep.rate_multiplier();
+    bool preserve_pitch = (rep.mods & (mc::ModNightcore)) == 0;
+
+    if (effective_mode == 1) {
+        mc::taiko::TaikoBeatmap tb = mc::taiko::convert(bm, rep.mods);
+        mc::taiko::SimTimeline tsim = mc::taiko::simulate(tb, rep);
+        std::printf("[taiko-lazer] objects=%zu great=%d ok=%d miss=%d max_combo=%d score=%d acc=%.2f%% hp=%.0f%%\n",
+                    tb.objects.size(), tsim.great, tsim.ok, tsim.miss, tsim.max_combo, tsim.final_score, tsim.final_acc, tsim.final_hp * 100.0);
+
+        double full_start_map_ms = std::min(-1500.0, tb.first_object_time - 2000.0);
+        double full_end_map_ms = tb.last_object_time + 2200.0;
+        double video_start_map_ms = full_start_map_ms + cfg.start_seconds * 1000.0 * rate;
+        double video_end_map_ms = full_end_map_ms;
+        if (cfg.end_seconds > cfg.start_seconds) {
+            video_end_map_ms = std::min(full_end_map_ms, full_start_map_ms + cfg.end_seconds * 1000.0 * rate);
+        }
+        double total_video_sec = std::max(1.0, ((video_end_map_ms - video_start_map_ms) / rate) / 1000.0);
+        if (cli.max_seconds > 0.0) total_video_sec = std::min(total_video_sec, cli.max_seconds);
+
+        std::string audio_wav;
+        if (!cli.no_audio) {
+            audio_wav = mc::build_mixed_audio_wav(bm, tsim.audio_event_times, video_start_map_ms, total_video_sec, rate, preserve_pitch, cli.skin_path);
+        }
+        double init_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_init_start).count();
+        mc::RenderStats stats;
+        bool ok = mc::taiko::render_taiko_video(
+            tb, rep, tsim, meta, prof1, cli.skin_path, audio_wav, cli.out_path,
+            video_start_map_ms, total_video_sec, cfg, stats, err
+        );
+        if (!audio_wav.empty()) { std::error_code ec; fs::remove(fs::path(audio_wav), ec); }
+        if (!ok) {
+            std::fprintf(stderr, "Taiko render error: %s\n", err.c_str());
+            return 1;
+        }
+        double total_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_total_start).count();
+        std::printf("[mercuryc-engine] TAIKO %s - %s [%s] | %dx%d@%d %s | %s\n",
+                    meta.artist_unicode.c_str(), meta.title_unicode.c_str(), meta.version.c_str(),
+                    cfg.width, cfg.height, cfg.fps, cfg.codec.c_str(), stats.cuda_mode.c_str());
+        std::printf("METRIC init_sec=%.4f\nMETRIC render_sec=%.4f\nMETRIC total_sec=%.4f\nMETRIC frames=%d\nMETRIC avg_fps=%.2f\n",
+                    init_sec, stats.render_sec, total_sec, stats.total_frames, stats.avg_fps);
+        return 0;
+    }
+
+    if (effective_mode == 2) {
+        mc::catch_mode::CatchBeatmap cb = mc::catch_mode::convert(bm, rep.mods);
+        mc::catch_mode::SimTimeline csim = mc::catch_mode::simulate(cb, rep);
+        std::printf("[catch-lazer] objects=%zu fruits=%d drops=%d tiny=%d miss=%d bananas=%d max_combo=%d score=%d acc=%.2f%%\n",
+                    cb.objects.size(), csim.fruits, csim.droplets, csim.tiny_drops, csim.miss, csim.bananas, csim.max_combo, csim.final_score, csim.final_acc);
+
+        double full_start_map_ms = std::min(-1500.0, cb.first_object_time - 2000.0);
+        double full_end_map_ms = cb.last_object_time + 2200.0;
+        double video_start_map_ms = full_start_map_ms + cfg.start_seconds * 1000.0 * rate;
+        double video_end_map_ms = full_end_map_ms;
+        if (cfg.end_seconds > cfg.start_seconds) {
+            video_end_map_ms = std::min(full_end_map_ms, full_start_map_ms + cfg.end_seconds * 1000.0 * rate);
+        }
+        double total_video_sec = std::max(1.0, ((video_end_map_ms - video_start_map_ms) / rate) / 1000.0);
+        if (cli.max_seconds > 0.0) total_video_sec = std::min(total_video_sec, cli.max_seconds);
+
+        std::string audio_wav;
+        if (!cli.no_audio) {
+            audio_wav = mc::build_mixed_audio_wav(bm, csim.audio_event_times, video_start_map_ms, total_video_sec, rate, preserve_pitch, cli.skin_path);
+        }
+        double init_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_init_start).count();
+        mc::RenderStats stats;
+        bool ok = mc::catch_mode::render_catch_video(
+            cb, rep, csim, meta, prof1, cli.skin_path, audio_wav, cli.out_path,
+            video_start_map_ms, total_video_sec, cfg, stats, err
+        );
+        if (!audio_wav.empty()) { std::error_code ec; fs::remove(fs::path(audio_wav), ec); }
+        if (!ok) {
+            std::fprintf(stderr, "Catch render error: %s\n", err.c_str());
+            return 1;
+        }
+        double total_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_total_start).count();
+        std::printf("[mercuryc-engine] CATCH %s - %s [%s] | %dx%d@%d %s | %s\n",
+                    meta.artist_unicode.c_str(), meta.title_unicode.c_str(), meta.version.c_str(),
+                    cfg.width, cfg.height, cfg.fps, cfg.codec.c_str(), stats.cuda_mode.c_str());
+        std::printf("METRIC init_sec=%.4f\nMETRIC render_sec=%.4f\nMETRIC total_sec=%.4f\nMETRIC frames=%d\nMETRIC avg_fps=%.2f\n",
+                    init_sec, stats.render_sec, total_sec, stats.total_frames, stats.avg_fps);
+        return 0;
+    }
+
     mc::SimTimeline sim = mc::simulate_replay(bm, rep, cfg.lazer_windows, cfg.score_mode);
     std::printf("[score-check] mode=%s sim_score=%d osr_score=%u diff=%+d sim_acc=%.2f%%\n",
                 sim.score_mode.c_str(), sim.final_score, rep.total_score,
                 sim.final_score - static_cast<int>(rep.total_score), sim.final_acc);
 
-    double rate = rep.rate_multiplier();
-    bool preserve_pitch = (rep.mods & (mc::ModNightcore)) == 0;
     double full_start_map_ms = std::min(-1500.0, bm.first_object_time - 2000.0);
     double full_end_map_ms = bm.last_object_time + 2200.0;
     double video_start_map_ms = full_start_map_ms + cfg.start_seconds * 1000.0 * rate;

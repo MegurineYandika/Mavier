@@ -301,17 +301,27 @@ def _parse_hit_object_raw(parts: List[str]) -> HitObject:
     t = float(parts[2])
     obj_type = int(parts[3])
     hitsound = int(parts[4])
+    is_slider = (obj_type & 2) != 0
+    is_spinner = (obj_type & 8) != 0
     is_hold = (obj_type & 128) != 0
 
     end_time = t
-    extras_idx = 5
+    extras_str = ""
     if is_hold and len(parts) > 5:
         hold_field = parts[5]
         colon_parts = hold_field.split(":", 1)
         end_time = float(colon_parts[0])
         extras_str = colon_parts[1] if len(colon_parts) > 1 else ""
+    elif is_spinner and len(parts) > 5:
+        try:
+            end_time = float(parts[5])
+        except ValueError:
+            end_time = t
+        extras_str = parts[6] if len(parts) > 6 else ""
+    elif is_slider:
+        extras_str = parts[10] if len(parts) > 10 else ""
     else:
-        extras_str = parts[extras_idx] if len(parts) > extras_idx else ""
+        extras_str = parts[5] if len(parts) > 5 else ""
 
     sample_set = 0
     addition_set = 0
@@ -320,16 +330,19 @@ def _parse_hit_object_raw(parts: List[str]) -> HitObject:
     sample_file = ""
     if extras_str:
         ex = extras_str.split(":")
-        if len(ex) > 0 and ex[0]:
-            sample_set = int(ex[0])
-        if len(ex) > 1 and ex[1]:
-            addition_set = int(ex[1])
-        if len(ex) > 2 and ex[2]:
-            custom_index = int(ex[2])
-        if len(ex) > 3 and ex[3]:
-            volume = int(ex[3]) / 100.0
-        if len(ex) > 4 and ex[4]:
-            sample_file = ex[4].strip()
+        try:
+            if len(ex) > 0 and ex[0]:
+                sample_set = int(ex[0])
+            if len(ex) > 1 and ex[1]:
+                addition_set = int(ex[1])
+            if len(ex) > 2 and ex[2]:
+                custom_index = int(ex[2])
+            if len(ex) > 3 and ex[3]:
+                volume = int(ex[3]) / 100.0
+            if len(ex) > 4 and ex[4]:
+                sample_file = ex[4].strip()
+        except ValueError:
+            pass
 
     return HitObject(
         index=0,

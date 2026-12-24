@@ -37,12 +37,14 @@ std::string format_with_commas(int n);
 ApiBeatmapInfo fetch_beatmap_api_metadata(
     const std::string& md5_checksum,
     uint32_t mods_raw,
-    bool offline
+    bool offline,
+    int mode = 3
 );
 
 PlayerProfile fetch_player_profile(
     const std::string& username,
-    bool offline
+    bool offline,
+    int mode = 3
 );
 
 } // namespace mc

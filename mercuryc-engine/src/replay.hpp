@@ -27,7 +27,13 @@ enum Mods : uint32_t {
 struct ReplayFrame {
     double time_ms = 0.0;
     uint32_t key_mask = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    int buttons = 0;
+    int rng_seed = 0;
 };
+
+std::string ruleset_slug(int mode);
 
 struct Replay {
     uint8_t mode = 3;
@@ -46,6 +52,7 @@ struct Replay {
     bool perfect = false;
     uint32_t mods = 0;
     uint64_t timestamp_ticks = 0;
+    int rng_seed = 0;
     std::vector<ReplayFrame> frames;
 
     std::string date_string() const;

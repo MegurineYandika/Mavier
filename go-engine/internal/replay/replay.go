@@ -95,7 +95,40 @@ func (m Mods) Badges() []string {
 
 type ReplayFrame struct {
 	TimeMs  float64
+	X       float64
+	Y       float64
+	Buttons int
 	KeyMask int
+}
+
+// ModeName returns the human-readable osu! ruleset name for a mode byte.
+func ModeName(mode int) string {
+	switch mode {
+	case 0:
+		return "osu!standard"
+	case 1:
+		return "osu!taiko"
+	case 2:
+		return "osu!catch"
+	case 3:
+		return "osu!mania"
+	default:
+		return fmt.Sprintf("mode-%d", mode)
+	}
+}
+
+// RulesetSlug returns the osu!api v2 ruleset identifier.
+func RulesetSlug(mode int) string {
+	switch mode {
+	case 1:
+		return "taiko"
+	case 2:
+		return "fruits"
+	case 3:
+		return "mania"
+	default:
+		return "osu"
+	}
 }
 
 type Replay struct {
@@ -327,6 +360,9 @@ func ParseOsr(osrPath string, keyCount int) (*Replay, error) {
 			keyMask := int(math.Round(x)) & colMask
 			rep.Frames = append(rep.Frames, ReplayFrame{
 				TimeMs:  curTime,
+				X:       x,
+				Y:       y,
+				Buttons: int(math.Round(zf)),
 				KeyMask: keyMask,
 			})
 		}

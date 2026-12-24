@@ -298,7 +298,7 @@ ResolvedMetadata resolve_metadata_and_pp(
     double api_sr = 0.0;
     if (!offline) {
         std::string md5 = !rep.beatmap_md5.empty() ? rep.beatmap_md5 : bm.md5_hash;
-        ApiBeatmapInfo api = fetch_beatmap_api_metadata(md5, rep.mods, offline);
+        ApiBeatmapInfo api = fetch_beatmap_api_metadata(md5, rep.mods, offline, static_cast<int>(rep.mode));
         if (api.ok) {
             if (!api.title_unicode.empty()) meta.title_unicode = api.title_unicode;
             if (!api.artist_unicode.empty()) meta.artist_unicode = api.artist_unicode;

@@ -241,10 +241,14 @@ func ResolveMetadataAndPP(bm *beatmap.Beatmap, rep *replay.Replay, offline bool,
 						meta.FromAPI = true
 
 						diffMods := difficultyModAcronyms(rep.Mods)
+						effMode := int(rep.Mode)
+						if effMode < 0 || effMode > 3 {
+							effMode = bm.Mode
+						}
 						if data.ID > 0 && len(diffMods) > 0 {
 							payload, _ := json.Marshal(map[string]any{
 								"mods":    diffMods,
-								"ruleset": "mania",
+								"ruleset": replay.RulesetSlug(effMode),
 							})
 							areq, _ := http.NewRequest("POST", "https://osu.ppy.sh/api/v2/beatmaps/"+strconv.FormatInt(data.ID, 10)+"/attributes", bytes.NewReader(payload))
 							areq.Header.Set("Authorization", "Bearer "+token)
@@ -334,6 +338,10 @@ func downloadImage(client *http.Client, rawURL string) image.Image {
 }
 
 func FetchPlayerProfile(username string, offline bool, envRoot string) PlayerProfile {
+	return FetchPlayerProfileForMode(username, 3, offline, envRoot)
+}
+
+func FetchPlayerProfileForMode(username string, mode int, offline bool, envRoot string) PlayerProfile {
 	prof := PlayerProfile{Username: strings.TrimSpace(username)}
 	if offline || prof.Username == "" {
 		return prof
@@ -344,7 +352,7 @@ func FetchPlayerProfile(username string, offline bool, envRoot string) PlayerPro
 		return prof
 	}
 
-	apiURL := "https://osu.ppy.sh/api/v2/users/" + url.PathEscape(prof.Username) + "/mania?key=username"
+	apiURL := "https://osu.ppy.sh/api/v2/users/" + url.PathEscape(prof.Username) + "/" + replay.RulesetSlug(mode) + "?key=username"
 	req, err := http.NewRequest("GET", apiURL, nil)
 	if err != nil {
 		return prof

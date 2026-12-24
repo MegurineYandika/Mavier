@@ -11,12 +11,14 @@ import (
 
 	"mavier/go-engine/internal/audio"
 	"mavier/go-engine/internal/beatmap"
+	"mavier/go-engine/internal/catch"
 	"mavier/go-engine/internal/config"
 	"mavier/go-engine/internal/osuapi"
 	"mavier/go-engine/internal/render"
 	"mavier/go-engine/internal/replay"
 	"mavier/go-engine/internal/simulation"
 	"mavier/go-engine/internal/skin"
+	"mavier/go-engine/internal/taiko"
 )
 
 func main() {
@@ -230,18 +232,118 @@ func main() {
 	repoRoot := findRepoRoot(filepath.Dir(exePath))
 	assetsDir := filepath.Join(repoRoot, "assets")
 
-	meta := osuapi.ResolveMetadataAndPP(bm, rep, *offline, repoRoot)
-	prof1 := osuapi.FetchPlayerProfile(rep.PlayerName, *offline, repoRoot)
-	if prof1.FromAPI {
-		fmt.Printf("[osuapi] P1=%s global_rank=#%d country=%s(#%d) profile_pp=%.0f\n",
-			prof1.Username, prof1.GlobalRank, prof1.CountryCode, prof1.CountryRank, prof1.ProfilePP)
+	effectiveMode := int(rep.Mode)
+	if effectiveMode < 0 || effectiveMode > 3 {
+		effectiveMode = bm.Mode
 	}
-	sim := simulation.SimulateReplayWithMode(bm, rep, cfg.LazerWindows, cfg.ScoreMode)
-	fmt.Printf("[score-check] P1 mode=%s sim_score=%d osr_score=%d diff=%+d sim_acc=%.2f%%\n",
-		sim.ScoreMode, sim.FinalScore, rep.TotalScore, sim.FinalScore-int(rep.TotalScore), sim.FinalAcc)
+
+	meta := osuapi.ResolveMetadataAndPP(bm, rep, *offline, repoRoot)
+	prof1 := osuapi.FetchPlayerProfileForMode(rep.PlayerName, effectiveMode, *offline, repoRoot)
+	if prof1.FromAPI {
+		fmt.Printf("[osuapi] P1=%s (%s) global_rank=#%d country=%s(#%d) profile_pp=%.0f\n",
+			prof1.Username, replay.RulesetSlug(effectiveMode), prof1.GlobalRank, prof1.CountryCode, prof1.CountryRank, prof1.ProfilePP)
+	}
 
 	rate := rep.Mods.RateMultiplier()
 	preservePitch := (rep.Mods & (replay.ModNightcore | replay.ModDaycore)) == 0
+	regFont, boldFont := render.LoadCJKFonts(assetsDir)
+
+	// --- Dispatch osu!taiko (Mode=1, Lazer Behavior) ---
+	if effectiveMode == 1 {
+		tb := taiko.Convert(bm, rep.Mods)
+		tsim := taiko.Simulate(tb, rep)
+		fmt.Printf("[taiko-lazer] P1=%s sim_score=%d sim_acc=%.2f%% max_combo=%d (G:%d OK:%d M:%d) | osr_ref=(300:%d 100:%d M:%d)\n",
+			rep.PlayerName, tsim.FinalScore, tsim.FinalAcc, tsim.MaxCombo,
+			tsim.Great, tsim.Ok, tsim.Miss, rep.Count300, rep.Count100, rep.CountMiss)
+
+		fullStartMapMs := math.Min(-1500.0, tb.FirstObjectTime-2000.0)
+		fullEndMapMs := tb.LastObjectTime + 2200.0
+		videoStartMapMs := fullStartMapMs + cfg.StartSeconds*1000.0*rate
+		videoEndMapMs := fullEndMapMs
+		if cfg.EndSeconds > cfg.StartSeconds {
+			videoEndMapMs = math.Min(fullEndMapMs, fullStartMapMs+cfg.EndSeconds*1000.0*rate)
+		}
+		totalVideoSec := math.Max(1.0, ((videoEndMapMs-videoStartMapMs)/rate)/1000.0)
+		if *maxSeconds > 0 && *maxSeconds < totalVideoSec {
+			totalVideoSec = *maxSeconds
+		}
+
+		var mixedBytes []byte
+		if !*noAudio {
+			pcm := audio.BuildMixedPCM(bm, tsim.AudioEvents, videoStartMapMs, totalVideoSec, rate, preservePitch, *skinPath)
+			mixedBytes = audio.PCMToBytes(pcm)
+		}
+		initSec := time.Since(tInitStart).Seconds()
+		stats, err := render.RenderTaikoVideo(
+			tb, rep, meta, prof1, tsim, mixedBytes,
+			regFont, boldFont, *skinPath, *outPath, cfg,
+			videoStartMapMs, totalVideoSec, *noAudio,
+		)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Taiko render failed: %v\n", err)
+			os.Exit(1)
+		}
+		totalSec := time.Since(tTotalStart).Seconds()
+		fmt.Printf("[go-engine] TAIKO %s - %s [%s] | SR=%.2f | %dx%d@%d %s\n",
+			meta.ArtistUnicode, meta.TitleUnicode, meta.Version, meta.StarRating, cfg.Width, cfg.Height, cfg.FPS, cfg.Codec)
+		fmt.Printf("METRIC init_sec=%.4f\n", initSec)
+		fmt.Printf("METRIC render_sec=%.4f\n", stats.RenderTimeSec)
+		fmt.Printf("METRIC total_sec=%.4f\n", totalSec)
+		fmt.Printf("METRIC frames=%d\n", stats.TotalFrames)
+		fmt.Printf("METRIC avg_fps=%.2f\n", stats.AvgFPS)
+		return
+	}
+
+	// --- Dispatch osu!catch (Mode=2, Lazer Behavior) ---
+	if effectiveMode == 2 {
+		cb := catch.Convert(bm, rep.Mods)
+		csim := catch.Simulate(cb, rep)
+		fmt.Printf("[catch-lazer] P1=%s sim_score=%d sim_acc=%.2f%% max_combo=%d (F:%d D:%d T:%d K:%d M:%d B:%d) | osr_ref=(300:%d 100:%d 50:%d K:%d M:%d)\n",
+			rep.PlayerName, csim.FinalScore, csim.FinalAcc, csim.MaxCombo,
+			csim.Fruits, csim.Droplets, csim.TinyDrops, csim.TinyMiss, csim.Miss, csim.Bananas,
+			rep.Count300, rep.Count100, rep.Count50, rep.CountKatu, rep.CountMiss)
+
+		fullStartMapMs := math.Min(-1500.0, cb.FirstObjectTime-2000.0)
+		fullEndMapMs := cb.LastObjectTime + 2200.0
+		videoStartMapMs := fullStartMapMs + cfg.StartSeconds*1000.0*rate
+		videoEndMapMs := fullEndMapMs
+		if cfg.EndSeconds > cfg.StartSeconds {
+			videoEndMapMs = math.Min(fullEndMapMs, fullStartMapMs+cfg.EndSeconds*1000.0*rate)
+		}
+		totalVideoSec := math.Max(1.0, ((videoEndMapMs-videoStartMapMs)/rate)/1000.0)
+		if *maxSeconds > 0 && *maxSeconds < totalVideoSec {
+			totalVideoSec = *maxSeconds
+		}
+
+		var mixedBytes []byte
+		if !*noAudio {
+			pcm := audio.BuildMixedPCM(bm, csim.AudioEvents, videoStartMapMs, totalVideoSec, rate, preservePitch, *skinPath)
+			mixedBytes = audio.PCMToBytes(pcm)
+		}
+		initSec := time.Since(tInitStart).Seconds()
+		stats, err := render.RenderCatchVideo(
+			cb, rep, meta, prof1, csim, mixedBytes,
+			regFont, boldFont, *skinPath, *outPath, cfg,
+			videoStartMapMs, totalVideoSec, *noAudio,
+		)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Catch render failed: %v\n", err)
+			os.Exit(1)
+		}
+		totalSec := time.Since(tTotalStart).Seconds()
+		fmt.Printf("[go-engine] CATCH %s - %s [%s] | SR=%.2f | %dx%d@%d %s\n",
+			meta.ArtistUnicode, meta.TitleUnicode, meta.Version, meta.StarRating, cfg.Width, cfg.Height, cfg.FPS, cfg.Codec)
+		fmt.Printf("METRIC init_sec=%.4f\n", initSec)
+		fmt.Printf("METRIC render_sec=%.4f\n", stats.RenderTimeSec)
+		fmt.Printf("METRIC total_sec=%.4f\n", totalSec)
+		fmt.Printf("METRIC frames=%d\n", stats.TotalFrames)
+		fmt.Printf("METRIC avg_fps=%.2f\n", stats.AvgFPS)
+		return
+	}
+
+	sim := simulation.SimulateReplayWithMode(bm, rep, cfg.LazerWindows, cfg.ScoreMode)
+	fmt.Printf("[score-check] P1 mode=%s sim_score=%d osr_score=%d diff=%+d sim_acc=%.2f%%\n",
+		sim.ScoreMode, sim.FinalScore, rep.TotalScore, sim.FinalScore-int(rep.TotalScore), sim.FinalAcc)
 
 	fullStartMapMs := math.Min(-1500.0, bm.FirstObjectTime-2000.0)
 	fullEndMapMs := bm.LastObjectTime + 2200.0
@@ -258,7 +360,6 @@ func main() {
 		totalVideoSec = *maxSeconds
 	}
 
-	regFont, boldFont := render.LoadCJKFonts(assetsDir)
 	sk := skin.LoadSkin(*skinPath, bm.KeyCount, boldFont)
 
 	if *replay2Path != "" {

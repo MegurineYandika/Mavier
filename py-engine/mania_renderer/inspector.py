@@ -226,6 +226,19 @@ def find_beatmap_by_md5(
 
 
 def compute_replay_accuracy(rep: Replay) -> float:
+    mode = getattr(rep, "mode", 3)
+    if mode == 1:  # osu!taiko
+        total = rep.count_300 + rep.count_100 + rep.count_miss
+        if total <= 0:
+            return 100.0
+        return round(((rep.count_300 + 0.5 * rep.count_100) / total) * 100.0, 2)
+    if mode == 2:  # osu!catch
+        caught = rep.count_300 + rep.count_100 + rep.count_50
+        total = caught + rep.count_katu + rep.count_miss
+        if total <= 0:
+            return 100.0
+        return round((caught / total) * 100.0, 2)
+    # osu!mania (mode 3)
     total = (
         rep.count_geki
         + rep.count_300
@@ -243,6 +256,10 @@ def compute_replay_accuracy(rep: Replay) -> float:
         + 50.0 * rep.count_50
     )
     return round((weighted / (300.0 * total)) * 100.0, 2)
+
+
+def _mode_name(mode: int) -> str:
+    return {0: "osu!standard", 1: "osu!taiko", 2: "osu!catch", 3: "osu!mania"}.get(mode, f"mode-{mode}")
 
 
 def inspect_inputs(
@@ -265,6 +282,8 @@ def inspect_inputs(
         "replay_path": replay_path or "",
         "has_map": False,
         "has_replay": False,
+        "mode": 3,
+        "mode_name": "osu!mania",
         "md5_match": None,
         "title_unicode": "",
         "artist_unicode": "",
@@ -306,6 +325,8 @@ def inspect_inputs(
         try:
             rep = parse_osr(replay_path, key_count=10)
             result["has_replay"] = True
+            result["mode"] = int(rep.mode)
+            result["mode_name"] = _mode_name(int(rep.mode))
             result["md5_replay"] = rep.beatmap_md5
             result["player_name"] = rep.player_name
             result["mod_badges"] = rep.mods.badges()

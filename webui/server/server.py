@@ -75,7 +75,7 @@ class SavePresetRequest(BaseModel):
 
 
 class RenderRequest(BaseModel):
-    engine: str = "go"  # go | py | both
+    engine: str = "go"  # go | py | mercuryc | both
     map_path: str
     replay_path: str
     skin_path: str = ""

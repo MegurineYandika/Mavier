@@ -673,7 +673,7 @@ RGBAImage render_intro_card(const ResolvedMetadata& meta, const PlayerProfile& p
 GlyphAtlas build_hud_glyph_atlas(int font_size) {
     ensure_gdiplus();
     GlyphAtlas atlas;
-    const std::string chars = "0123456789.,%x+-pKPSMAXRU*: ELYTVFGBDINO/";
+    const std::string chars = "0123456789.,%x+-pKPSMAXRU*: ELYTVFGBDINOCHZWQ/";
     int cell_w = font_size;
     int cell_h = static_cast<int>(font_size * 1.45);
     int total_w = cell_w * static_cast<int>(chars.size());

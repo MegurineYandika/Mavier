@@ -31,6 +31,10 @@ type TimingPoint struct {
 type HitObject struct {
 	Index       int
 	Column      int
+	RawX        float64
+	RawY        float64
+	Type        int
+	NewCombo    bool
 	StartTime   float64
 	EndTime     float64
 	IsHold      bool
@@ -40,6 +44,13 @@ type HitObject struct {
 	CustomIndex int
 	Volume      float64
 	SampleFile  string
+	// Slider / Catch / Taiko raw fields
+	CurveType   byte
+	CurvePoints [][2]float64
+	Slides      int
+	PixelLength float64
+	EdgeSounds  []int
+	// Mania precomputed scroll
 	StartScroll float64
 	EndScroll   float64
 }
@@ -69,6 +80,7 @@ type Beatmap struct {
 	CircleSize        float64
 	OverallDifficulty float64
 	ApproachRate      float64
+	ApproachRateSet   bool
 	SliderMultiplier  float64
 	SliderTickRate    float64
 
@@ -274,11 +286,12 @@ func ParseOsu(osuPath string, scrollSpeed float64) (*Beatmap, error) {
 				case "HPDrainRate":
 					bm.HPDrain = clamp(fv, 0, 10)
 				case "CircleSize":
-					bm.CircleSize = clamp(fv, 1, 18)
+					bm.CircleSize = clamp(fv, 0, 18)
 				case "OverallDifficulty":
 					bm.OverallDifficulty = clamp(fv, 0, 10)
 				case "ApproachRate":
 					bm.ApproachRate = clamp(fv, 0, 10)
+					bm.ApproachRateSet = true
 				case "SliderMultiplier":
 					bm.SliderMultiplier = fv
 				case "SliderTickRate":
@@ -357,6 +370,10 @@ func ParseOsu(osuPath string, scrollSpeed float64) (*Beatmap, error) {
 		}
 	}
 
+	if !bm.ApproachRateSet {
+		bm.ApproachRate = bm.OverallDifficulty
+	}
+
 	kc := int(math.Round(bm.CircleSize))
 	if kc < 1 {
 		kc = 4
@@ -402,13 +419,22 @@ func ParseOsu(osuPath string, scrollSpeed float64) (*Beatmap, error) {
 
 func parseHitObjectRaw(parts []string) HitObject {
 	x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+	y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
 	t, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
 	objType, _ := strconv.Atoi(strings.TrimSpace(parts[3]))
 	hs, _ := strconv.Atoi(strings.TrimSpace(parts[4]))
+	isSlider := (objType & 2) != 0
+	isSpinner := (objType & 8) != 0
 	isHold := (objType & 128) != 0
 
 	endTime := t
 	extrasStr := ""
+	var curveType byte
+	var curvePoints [][2]float64
+	slides := 1
+	pixelLength := 0.0
+	var edgeSounds []int
+
 	if isHold && len(parts) > 5 {
 		hf := strings.TrimSpace(parts[5])
 		if ci := strings.IndexByte(hf, ':'); ci >= 0 {
@@ -416,6 +442,37 @@ func parseHitObjectRaw(parts []string) HitObject {
 			extrasStr = hf[ci+1:]
 		} else {
 			endTime, _ = strconv.ParseFloat(hf, 64)
+		}
+	} else if isSpinner && len(parts) > 5 {
+		endTime, _ = strconv.ParseFloat(strings.TrimSpace(parts[5]), 64)
+		if len(parts) > 6 {
+			extrasStr = strings.TrimSpace(parts[6])
+		}
+	} else if isSlider && len(parts) >= 8 {
+		curveTokens := strings.Split(strings.TrimSpace(parts[5]), "|")
+		if len(curveTokens) > 0 && len(curveTokens[0]) > 0 {
+			curveType = curveTokens[0][0]
+		}
+		for _, cp := range curveTokens[1:] {
+			xy := strings.Split(cp, ":")
+			if len(xy) >= 2 {
+				cx, _ := strconv.ParseFloat(strings.TrimSpace(xy[0]), 64)
+				cy, _ := strconv.ParseFloat(strings.TrimSpace(xy[1]), 64)
+				curvePoints = append(curvePoints, [2]float64{cx, cy})
+			}
+		}
+		if sl, err := strconv.Atoi(strings.TrimSpace(parts[6])); err == nil && sl >= 1 {
+			slides = sl
+		}
+		pixelLength, _ = strconv.ParseFloat(strings.TrimSpace(parts[7]), 64)
+		if len(parts) > 8 && strings.TrimSpace(parts[8]) != "" {
+			for _, es := range strings.Split(strings.TrimSpace(parts[8]), "|") {
+				v, _ := strconv.Atoi(strings.TrimSpace(es))
+				edgeSounds = append(edgeSounds, v)
+			}
+		}
+		if len(parts) > 10 {
+			extrasStr = strings.TrimSpace(parts[10])
 		}
 	} else if len(parts) > 5 {
 		extrasStr = strings.TrimSpace(parts[5])
@@ -449,6 +506,10 @@ func parseHitObjectRaw(parts []string) HitObject {
 
 	return HitObject{
 		Column:      int(x),
+		RawX:        x,
+		RawY:        y,
+		Type:        objType,
+		NewCombo:    (objType & 4) != 0,
 		StartTime:   t,
 		EndTime:     endTime,
 		IsHold:      isHold,
@@ -458,7 +519,38 @@ func parseHitObjectRaw(parts []string) HitObject {
 		CustomIndex: cidx,
 		Volume:      vol,
 		SampleFile:  sfile,
+		CurveType:   curveType,
+		CurvePoints: curvePoints,
+		Slides:      slides,
+		PixelLength: pixelLength,
+		EdgeSounds:  edgeSounds,
 	}
+}
+
+// TimingAt returns the active timing point at timeMs (or a default 120 BPM point).
+func (b *Beatmap) TimingAt(timeMs float64) TimingPoint {
+	if len(b.TimingPoints) == 0 {
+		return TimingPoint{
+			Time:           0,
+			BeatLength:     500,
+			BaseBeatLength: 500,
+			SVMultiplier:   1.0,
+			BPM:            120,
+			Uninherited:    true,
+			Meter:          4,
+			SampleSet:      1,
+			Volume:         1.0,
+		}
+	}
+	idx := sort.SearchFloat64s(b.TimingTimes, timeMs)
+	for idx < len(b.TimingTimes) && b.TimingTimes[idx] <= timeMs {
+		idx++
+	}
+	idx--
+	if idx < 0 {
+		return b.TimingPoints[0]
+	}
+	return b.TimingPoints[idx]
 }
 
 func finalizeTimingsAndScroll(bm *Beatmap, rawPoints []TimingPoint, scrollSpeed float64) {

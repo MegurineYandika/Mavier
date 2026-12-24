@@ -66,6 +66,15 @@ public:
 
 } // namespace
 
+std::string ruleset_slug(int mode) {
+    switch (mode) {
+        case 1: return "taiko";
+        case 2: return "fruits";
+        case 3: return "mania";
+        default: return "osu";
+    }
+}
+
 std::vector<std::string> Replay::mod_badges() const {
     std::vector<std::string> b;
     if (mods & ModNightcore) b.push_back("NC");
@@ -154,14 +163,32 @@ bool parse_osr(const std::string& file_path, int key_count, Replay& out, std::st
         if (p1 == std::string::npos) continue;
         size_t p2 = tok.find('|', p1 + 1);
         if (p2 == std::string::npos) continue;
+        size_t p3 = tok.find('|', p2 + 1);
 
         int64_t dt = std::strtoll(tok.substr(0, p1).c_str(), nullptr, 10);
         double x_val = std::strtod(tok.substr(p1 + 1, p2 - p1 - 1).c_str(), nullptr);
-        if (dt == -12345) continue;
+        double y_val = (p3 == std::string::npos)
+                           ? std::strtod(tok.substr(p2 + 1).c_str(), nullptr)
+                           : std::strtod(tok.substr(p2 + 1, p3 - p2 - 1).c_str(), nullptr);
+        double z_val = (p3 == std::string::npos) ? 0.0 : std::strtod(tok.substr(p3 + 1).c_str(), nullptr);
+
+        if (dt == -12345) {
+            out.rng_seed = static_cast<int>(std::llround(z_val));
+            continue;
+        }
 
         cur_t += static_cast<double>(dt);
+        if (out.mode != 3 && std::fabs(y_val + 500.0) < 1e-3) continue;
+
         uint32_t key_mask = static_cast<uint32_t>(std::llround(x_val)) & col_mask_limit;
-        out.frames.push_back(ReplayFrame{cur_t, key_mask});
+        ReplayFrame rf;
+        rf.time_ms = cur_t;
+        rf.key_mask = key_mask;
+        rf.x = static_cast<float>(x_val);
+        rf.y = static_cast<float>(y_val);
+        rf.buttons = static_cast<int>(std::llround(z_val));
+        rf.rng_seed = out.rng_seed;
+        out.frames.push_back(rf);
     }
     return true;
 }

@@ -277,7 +277,8 @@ std::string PlayerProfile::format_subline() const {
 ApiBeatmapInfo fetch_beatmap_api_metadata(
     const std::string& md5_checksum,
     uint32_t mods_raw,
-    bool offline
+    bool offline,
+    int mode
 ) {
     ApiBeatmapInfo info;
     if (offline || md5_checksum.empty()) return info;
@@ -314,7 +315,7 @@ ApiBeatmapInfo fetch_beatmap_api_metadata(
                 if (i > 0) payload << ",";
                 payload << "\"" << diff_mods[i] << "\"";
             }
-            payload << "],\"ruleset\":\"mania\"}";
+            payload << "],\"ruleset\":\"" << ruleset_slug(mode) << "\"}";
             std::string aurl = "https://osu.ppy.sh/api/v2/beatmaps/" + std::to_string(info.beatmap_id) + "/attributes";
             HttpResponse aresp = winhttp_request("POST", aurl, payload.str(), "application/json", tok);
             if (aresp.status == 200 && !aresp.body.empty()) {
@@ -337,14 +338,14 @@ ApiBeatmapInfo fetch_beatmap_api_metadata(
     return info;
 }
 
-PlayerProfile fetch_player_profile(const std::string& username, bool offline) {
+PlayerProfile fetch_player_profile(const std::string& username, bool offline, int mode) {
     PlayerProfile prof;
     prof.username = trim_copy(username);
     if (offline || prof.username.empty()) return prof;
     std::string tok = get_oauth_token();
     if (tok.empty()) return prof;
 
-    std::string url = "https://osu.ppy.sh/api/v2/users/" + url_encode(prof.username) + "/mania?key=username";
+    std::string url = "https://osu.ppy.sh/api/v2/users/" + url_encode(prof.username) + "/" + ruleset_slug(mode) + "?key=username";
     HttpResponse resp = winhttp_request("GET", url, "", "", tok);
     if (resp.status != 200 || resp.body.empty()) return prof;
 

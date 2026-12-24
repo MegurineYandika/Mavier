@@ -345,7 +345,7 @@ type GlyphAtlas struct {
 }
 
 func BuildHUDGlyphAtlas(boldFontData []byte, fontSize int) *GlyphAtlas {
-	chars := "0123456789.,%x+-pKPSMAXRU*: ELYTVFGBDINO/"
+	chars := "0123456789.,%x+-pKPSMAXRU*: ELYTVFGBDINOCHZWQ/"
 	runes := []rune(chars)
 	cellW := fontSize
 	cellH := int(float64(fontSize) * 1.45)
