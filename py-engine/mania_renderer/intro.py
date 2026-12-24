@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,7 +9,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from .osuapi import ResolvedMetadata
+from .osuapi import PlayerProfile, ResolvedMetadata
 
 
 def cubic_bezier_x(t: float, p1x: float, p1y: float, p2x: float, p2y: float) -> float:
@@ -102,6 +103,7 @@ def render_intro_card(
     width: int = 860,
     height: int = 230,
     assets_dir: Optional[Path] = None,
+    player_profile: Optional[PlayerProfile] = None,
 ) -> np.ndarray:
     """Pre-bake the 0.0s-4.0s animated intro card RGBA image with CJK/Unicode support."""
     reg_path, bold_path = find_cjk_fonts(assets_dir)
@@ -169,6 +171,39 @@ def render_intro_card(
         draw.rounded_rectangle([cur_x, pill_y, cur_x + mw, pill_y + pill_h], radius=10, fill=bg_c, outline=bd_c, width=2)
         draw.text((cur_x + 12, pill_y + 9), mod, font=font_badge, fill=tx_c)
         cur_x += mw + 8
+
+    if player_profile and (player_profile.global_rank > 0 or player_profile.country_code):
+        ptxt = player_profile.username or ""
+        if player_profile.global_rank > 0:
+            ptxt += f"  #{player_profile.global_rank:,}"
+        if player_profile.country_code:
+            ptxt += f" [{player_profile.country_code}]"
+        avail = width - 24 - cur_x - 8
+        if avail >= 160 and ptxt:
+            font_small = _load_font(reg_path, 17)
+            flag_w = 24 if player_profile.flag_bytes else 0
+            flag_pad = 32 if flag_w else 0
+            txt = _truncate_text(draw, ptxt, font_small, avail - 24 - flag_pad)
+            bb = draw.textbbox((0, 0), txt, font=font_small)
+            pw = (bb[2] - bb[0]) + 24 + flag_pad
+            px0 = width - 22 - pw
+            if px0 >= cur_x + 8:
+                draw.rounded_rectangle(
+                    [px0, pill_y, width - 22, pill_y + pill_h],
+                    radius=10,
+                    fill=(20, 26, 42, 220),
+                    outline=(95, 130, 185, 175),
+                    width=1,
+                )
+                tx_start = px0 + 12
+                if player_profile.flag_bytes:
+                    try:
+                        fimg = Image.open(io.BytesIO(player_profile.flag_bytes)).convert("RGBA").resize((24, 16), Image.Resampling.LANCZOS)
+                        img.paste(fimg, (px0 + 10, pill_y + 14), fimg)
+                        tx_start = px0 + 40
+                    except Exception:
+                        pass
+                draw.text((tx_start, pill_y + 12), txt, font=font_small, fill=(215, 235, 255, 245))
 
     return np.array(img, dtype=np.uint8)
 
@@ -242,13 +277,14 @@ def render_ending_card(
     draw.rounded_rectangle([1, 1, w - 2, h - 2], radius=22, fill=(18, 22, 34, 242), outline=(72, 160, 240, 165), width=2)
     draw.rounded_rectangle([1, 1, w - 2, 9], radius=4, fill=(56, 189, 248, 255))
 
-    f_title = _load_font(assets_dir, 26, bold=True)
-    f_artist = _load_font(assets_dir, 18, bold=False)
-    f_sub = _load_font(assets_dir, 16, bold=True)
-    f_grade = _load_font(assets_dir, 66, bold=True)
-    f_score = _load_font(assets_dir, 44, bold=True)
-    f_lbl = _load_font(assets_dir, 13, bold=True)
-    f_val = _load_font(assets_dir, 23, bold=True)
+    reg_path, bold_path = find_cjk_fonts(assets_dir)
+    f_title = _load_font(bold_path, 26)
+    f_artist = _load_font(reg_path, 18)
+    f_sub = _load_font(bold_path, 16)
+    f_grade = _load_font(bold_path, 66)
+    f_score = _load_font(bold_path, 44)
+    f_lbl = _load_font(bold_path, 13)
+    f_val = _load_font(bold_path, 23)
 
     def draw_centered(text: str, fnt: ImageFont.FreeTypeFont, cx: float, cy: float, col: Tuple[int, int, int, int]) -> None:
         bb = draw.textbbox((0, 0), text, font=fnt)

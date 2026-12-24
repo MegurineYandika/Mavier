@@ -25,6 +25,8 @@ export interface RenderProfile {
   hit_lighting: boolean;
   lazer_windows: boolean;
   intro_duration: number;
+  ending_duration: number;
+  ending_design: string;
   show_ur_bar: boolean;
   show_judgement_counter: boolean;
   show_early_late: boolean;
@@ -58,6 +60,8 @@ export const DEFAULT_PROFILE: RenderProfile = {
   hit_lighting: false,
   lazer_windows: false,
   intro_duration: 4.0,
+  ending_duration: 4.5,
+  ending_design: 'n11',
   show_ur_bar: true,
   show_judgement_counter: true,
   show_early_late: true,
@@ -111,6 +115,18 @@ export interface InspectResponse {
   star_rating: number;
   pp_achieved: number;
   from_api: boolean;
+  player_profile?: {
+    user_id: number;
+    username: string;
+    avatar_url: string;
+    country_code: string;
+    country_name: string;
+    flag_url: string;
+    global_rank: number;
+    country_rank: number;
+    profile_pp: number;
+    from_api: boolean;
+  };
 }
 
 export interface EngineResult {

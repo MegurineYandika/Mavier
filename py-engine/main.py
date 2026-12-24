@@ -8,7 +8,7 @@ from pathlib import Path
 from mania_renderer.audio import build_mixed_pcm
 from mania_renderer.beatmap import parse_osu
 from mania_renderer.config import RenderConfig, parse_time_spec
-from mania_renderer.osuapi import resolve_metadata_and_pp
+from mania_renderer.osuapi import fetch_player_profile, resolve_metadata_and_pp
 from mania_renderer.renderer import render_video
 from mania_renderer.replay import Mods, parse_osr
 from mania_renderer.simulation import simulate_replay
@@ -59,7 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Modular HUD & Intro
     p.add_argument("--intro-duration", dest="intro_duration", type=float, default=None, help="Intro card duration in seconds (0 = off)")
-    p.add_argument("--ending-duration", dest="ending_duration", type=float, default=None, help="osu!lazer-style ending results screen duration in seconds (0 = off)")
+    p.add_argument("--ending-duration", dest="ending_duration", type=float, default=None, help="Ending results screen duration in seconds (0 = off)")
+    p.add_argument("--ending-design", dest="ending_design", default=None, help="Dual ending screen preset (n0=off, n1..n12)")
     _add_bool_flag(p, "show-ur-bar", "Show hit-error UR bar")
     _add_bool_flag(p, "show-judgement-counter", "Show judgement counter panel")
     _add_bool_flag(p, "show-early-late", "Show Early/Late counter (100/50 hits)")
@@ -104,6 +105,12 @@ def main() -> int:
     assets_dir = repo_root / "assets"
 
     meta = resolve_metadata_and_pp(bm, replay, offline=args.offline, env_root=repo_root)
+    prof = fetch_player_profile(replay.player_name, offline=args.offline, env_root=repo_root, fetch_images=True)
+    if prof.from_api:
+        print(
+            f"[osuapi] P1={prof.username} global_rank=#{prof.global_rank} "
+            f"country={prof.country_code}(#{prof.country_rank}) profile_pp={prof.profile_pp:.0f}"
+        )
     sim = simulate_replay(bm, replay, lazer_windows=cfg.lazer_windows, score_mode=cfg.score_mode)
     print(
         f"[score-check] mode={sim.score_mode} sim_score={sim.final_score} "
@@ -158,6 +165,7 @@ def main() -> int:
         total_video_sec=total_video_sec,
         assets_dir=assets_dir,
         no_audio=args.no_audio,
+        player_profile=prof,
     )
 
     total_sec = time.perf_counter() - t_total_start

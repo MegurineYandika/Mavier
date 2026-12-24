@@ -2,6 +2,7 @@
 
 #include "beatmap.hpp"
 #include "difficulty.hpp"
+#include "osuapi.hpp"
 #include "replay.hpp"
 
 #include <array>
@@ -93,12 +94,13 @@ struct GlyphAtlas {
 
 SkinTextures load_skin(const std::string& skin_path, int key_count);
 RGBAImage load_background(const Beatmap& bm, int width, int height, double bg_dim);
-RGBAImage render_intro_card(const ResolvedMetadata& meta);
+RGBAImage render_intro_card(const ResolvedMetadata& meta, const PlayerProfile& prof = PlayerProfile{});
 RGBAImage render_ending_card(const ResolvedMetadata& meta, const Replay& rep);
 RGBAImage render_progress_ring_disc(int size = 128);
 RGBAImage render_top_left_header(const ResolvedMetadata& meta);
 RGBAImage render_player_tag(const std::string& player_name);
-RGBAImage render_compare_avatar(const std::string& name, int size = 84);
+RGBAImage render_compare_avatar(const std::string& name, const std::vector<uint8_t>& avatar_bytes = {}, int size = 84);
+RGBAImage render_compare_player_tag(const PlayerProfile& prof, const std::string& fallback_name, int w, int h, bool align_right);
 RGBAImage render_compare_label(const std::string& txt, int w, int h, float font_size, ColorRGBA col, int align);
 RGBAImage render_compare_trapezoid(const ResolvedMetadata& meta);
 RGBAImage render_compare_meta_table(const Beatmap& bm, const ResolvedMetadata& meta);

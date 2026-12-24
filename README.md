@@ -19,12 +19,12 @@ d:\Mavier\
 ├── start_gui.bat             # Quick launcher for Desktop GUI (PySide6)
 ├── start_webui.bat           # Quick launcher for WebUI (FastAPI + Vite)
 ├── benchmark.py              # Unified apples-to-apples benchmark runner across engines
-├── assets/                   # CJK/Unicode fonts (NotoSansCJKjp Regular/Bold)
+├── assets/                   # CJK/Unicode fonts (NotoSansCJKjp) & ending_previews/ (N0..N12)
 ├── presets/                  # Ready-to-use JSON profiles (1080p60, 1440p120, 4K60 MB)
-├── mercuryc-engine/          # C++20 + CUDA NV12 + Dual Mode Engine
-├── go-engine/                # Go + Async PBO + Dual Mode Engine
+├── mercuryc-engine/          # C++20 + CUDA NV12 + WinHTTP osu!api v2 + Dual Mode Engine
+├── go-engine/                # Go + Async PBO + osu!api v2 + Dual Mode Engine
 ├── py-engine/                # Python 3.10.6 + ModernGL Engine & shared inspector
-├── gui-desktop/              # Native Desktop GUI (PySide6 minimalist dark studio)
+├── gui-desktop/              # Native Desktop GUI (PySide6 minimalist dark studio + preview picker)
 └── webui/                    # React + Vite + TypeScript + Tailwind + FastAPI bridge
 ```
 
@@ -38,23 +38,55 @@ d:\Mavier\
 - **Middle-Right:** Borderless Judgement Counter (`MARV`, `PF`, `GRT`, `GD`, `BAD`, `MISS`) with hairline divider and inline `EARLY` / `LATE` counters.
 - **Bottom-Left:** **Running Peak Player Combo** (`current / peakx`) + **2x Supersampled `FastGraph` Strain Graph** (anti-aliased emerald/slate curve with 2-quad UV split and crisp white playhead).
 - **Bottom-Right:** Player tag + **Standalone Live PP (`live_pp / max_pp`)** + minimal emerald Key Overlay + `N KPS`.
-- **Ending Results Screen:** osu!lazer-style results card (`--ending-duration 4.5`) with grade ring (`SS`/`S`/`A`/`B`/`C`/`D`) and 6-judgement summary grid.
+- **Intro & Ending Cards:** Animated CJK/Unicode Intro Card (now showing **Country Flag + Mania Global Rank** pill when online) and osu!lazer-style Ending Card (`--ending-duration 4.5`).
 - **GPU Sub-Frame Motion Blur (`GL_RGBA16F`):** `--mb-enabled --mb-samples 8 --mb-intensity 0.35` applied strictly to the playfield/notes layer so all HUD elements and text stay 100% sharp.
 
-### 2. Dual Mode / Head-to-Head Comparison Replay (`--replay2` & `--skin2`)
-- Supported in both **`mercuryc-engine`** and **`go-engine`**, with explicit **Dual Mode (P1 vs P2)** controls built into both the **WebUI** and **Desktop GUI**.
-- Zseiki-inspired split-screen layout:
-  - **Top Banner:** P1 & P2 circular avatars/monograms (osu!api v2 avatar fetch in Go with automatic offline monogram fallback) + angled dark trapezoid map header.
-  - **Middle Split Arena:** Side-by-side playfields with **independent Dual Skins** (`--skin` & `--skin2`), center-facing stats columns (`MA`/`PR`/`GR`/`GD`/`BD`/`MS`, `EARLY`/`LATE`/`TOTAL`, **`RATIO` (`MA:PA`)**, `live_pp / max_pp`), compact UR bars, and `.osr` replay dates.
-  - **Bottom Banner:** Map info, centered **`Mavier`** circular emblem, and angled beatmap metadata table (`Key Count`, `HP Drain`, `BPM`, `Star Rating`, `Accuracy`, `Length`).
-- **Comparison Audio:** Strictly **music-only** (all hitsounds automatically stripped to prevent clashing clicks between P1 and P2).
+### 2. osu!api v2 Integration (Global Rank, Country Flag & Beatmap Metadata)
+- Implemented consistently across **`go-engine`**, **`mercuryc-engine` (native WinHTTP + GDI+)**, **`py-engine`**, **WebUI**, and **Desktop GUI**.
+- Automatically fetches from `GET /api/v2/users/{username}/mania?key=username`:
+  - **Live Player Avatar**, **Nationality Country Flag** (`flagcdn.com/w80/{cc}.png` with `osu.ppy.sh/images/flags/{CC}.png` fallback), **osu!mania Global Rank** (`#6,937`), **Country Rank**, and **Profile PP**.
+- Caches OAuth2 `client_credentials` tokens in memory and strips non-difficulty mods (`V2`, `MR`, `HD`, `FL`) when querying `POST /api/v2/beatmaps/{id}/attributes` to avoid HTTP 422 errors.
 
-### 3. Section Renders (`--start-seconds` / `--end-seconds`)
-- Accepts decimal seconds (`30`, `105.5`) or `MM:SS` / `HH:MM:SS` timestamps (`00:30`, `01:45`).
-- Replay simulation always runs from the beginning of the map so combo, running peak combo, score, accuracy, PP, UR, and `FastGraph` playhead at `00:30` match a full-map render 100%.
+### 3. Dual Mode Comparison Replay (`--replay2` & `--skin2`)
+- Supported in both **`mercuryc-engine`** and **`go-engine`**, with dedicated **Dual Mode (P1 vs P2)** panels in **WebUI** and **Desktop GUI**.
+- **Top Banner:** Real circular player avatars, **rounded country flags**, **Global/Country Mania ranks**, and angled dark trapezoid map header.
+- **Middle Split Arena:** Side-by-side playfields with **independent Dual Skins** (`--skin` & `--skin2`), center-facing stats columns (`MA`/`PR`/`GR`/`GD`/`BD`/`MS`, `EARLY`/`LATE`/`TOTAL`, **`RATIO` (`MA:PA`)**, `live_pp / max_pp`), compact UR bars, and `.osr` replay dates.
+- **Comparison Audio:** Strictly **music-only** (all hitsounds stripped to prevent clashing clicks between P1 and P2).
 
-### 4. Full Customization & JSON Presets
-- Unified `--config <profile.json>` (precedence: CLI > JSON > Default), arbitrary resolution & FPS, `h264_nvenc` / `hevc_nvenc` / `av1_nvenc`, `vbr` / `cqp`, `--scroll-speed`, `--bg-dim`, `--lane-opacity`, `--col-width-override`, `--hit-pos-override`, `--upside-down`, `--hit-lighting` (default `false`), `--lazer-windows`, and `--score-mode auto|v1|v2|lazer`.
+---
+
+## Categorized Dual Mode Ending Presets (`N0` – `N12`)
+
+Both WebUI and Desktop GUI feature a **mood-grouped preset selector with mini thumbnail previews and context recommendation tags**, with **`N11` (Modular Bento Grid Dashboard)** set as the balanced default (`--ending-design n11`).
+
+### Clean & Data-First
+| Preset | Preview | Context & Visual Style |
+| :---: | :---: | :--- |
+| **`N11`** *(Default)* | ![N11 — Modular Bento Grid](assets/ending_previews/n11.png) | **Modular Bento Grid Dashboard** — *Balanced All-Rounder Default*: clean modular tiles, Judgement Comparison Matrix (`+/-` delta), Avatar/Flag/Rank badges, and Early/Late telemetry. |
+| **`N4`** | ![N4 — Minimalist Emerald Telemetry](assets/ending_previews/n4.png) | **Minimalist Emerald Telemetry** — *Borderless Clean + Full Strain Graph*: open typography pairing with a full-map strain timeline across the bottom. |
+| **`N2`** | ![N2 — osu!lazer Split Glass Cards](assets/ending_previews/n2.png) | **osu!lazer Split Glass Cards** — *Modern Glass + Center VS Delta*: clean symmetric cards flanking a center score/accuracy lead badge. |
+
+### Analytical / Telemetry
+| Preset | Preview | Context & Visual Style |
+| :---: | :---: | :--- |
+| **`N9`** | ![N9 — Strain Lead & Tug-of-War](assets/ending_previews/n9.png) | **Telemetry + Strain Lead & Early/Late Tug-of-War** — *Deep Technical Analysis*: full intensity strain trace on top paired with Early-vs-Late timing bias tug-of-war bars. |
+| **`N8`** | ![N8 — Vinyl Jacket & Studio Delta](assets/ending_previews/n8.png) | **Vinyl Jacket & Studio Delta Monitor** — *Music Showcase / Editorial*: beatmap cover vinyl sleeve alongside a 5-metric Studio Lollipop Delta chart. |
+| **`N3`** | ![N3 — Esports Matchup VS Bars](assets/ending_previews/n3.png) | **Esports Matchup VS Bars** — *Head-to-Head Match*: opposing horizontal comparison bars across 10 core performance metrics. |
+
+### Broadcast & Hype
+| Preset | Preview | Context & Visual Style |
+| :---: | :---: | :--- |
+| **`N7`** | ![N7 — Cyber-Broadcast HUD + Skill Radar](assets/ending_previews/n7.png) | **Cyber-Broadcast HUD + Skill Radar** — *Tournament Broadcast*: neon esports framing featuring an overlaid 5-axis Pentagonal Skill Radar chart. |
+| **`N12`** | ![N12 — Holographic Trading Card Duel](assets/ending_previews/n12.png) | **Holographic Trading Card Duel** — *YouTube Showcase / Thumbnail*: floating Champion vs Challenger foil cards with cropped cover banners. |
+| **`N10`** | ![N10 — Fighting Game KO + Rank Upset](assets/ending_previews/n10.png) | **Fighting Game KO Verdict + Rank Upset** — *Hype Bracket Set*: EVO-inspired KO crest and automatic `RANK UPSET!` callout when a lower global rank wins. |
+| **`N6`** | ![N6 — Cinematic Diagonal Split Poster](assets/ending_previews/n6.png) | **Cinematic Diagonal Split Poster** — *Dramatic Poster*: angled split canvas with oversized Grade lettering and central WIN medallion. |
+
+### Compact, Classic & Utility
+| Preset | Preview | Context & Visual Style |
+| :---: | :---: | :--- |
+| **`N5`** | ![N5 — Horizontal Stacked Distribution](assets/ending_previews/n5.png) | **Horizontal Stacked Distribution** — *Compact for Discord*: vertically stacked banners with proportional rainbow hit-distribution bars (`MA..MS`). |
+| **`N1`** | ![N1 — Zseiki Arena Dual Cards](assets/ending_previews/n1.png) | **Zseiki Arena Dual Cards** — *Matches Design F Gameplay HUD*: shares the top player bar and bottom beatmap metadata strip for a seamless transition. |
+| **`N0`** | ![N0 — Off](assets/ending_previews/n0.png) | **Off (No Ending Card)** — Disables the Dual Ending Screen and finishes immediately after gameplay. |
 
 ---
 
@@ -90,8 +122,8 @@ d:\Mavier\
 # Section Render (00:30 - 01:45)
 .\mercuryc-engine\mercuryc-engine.exe --map "<map.osu>" --replay "<rep.osr>" --skin "<skin_dir>" --out "output\section.mp4" --start-seconds 00:30 --end-seconds 01:45
 
-# Dual Mode / Head-to-Head Comparison (P1 vs P2 with Dual Skins, Music-Only)
-.\mercuryc-engine\mercuryc-engine.exe --map "<map.osu>" --replay "<p1.osr>" --replay2 "<p2.osr>" --skin "<skin_p1>" --skin2 "<skin_p2>" --out "output\compare.mp4" --start-seconds 00:30 --end-seconds 01:00
+# Dual Mode / Head-to-Head Comparison (P1 vs P2, Dual Skins, Custom Ending Preset)
+.\mercuryc-engine\mercuryc-engine.exe --map "<map.osu>" --replay "<p1.osr>" --replay2 "<p2.osr>" --skin "<skin_p1>" --skin2 "<skin_p2>" --ending-design n11 --ending-duration 4.5 --out "output\compare.mp4"
 ```
 
 Or launch via the graphical studios:
@@ -102,22 +134,17 @@ Or launch via the graphical studios:
 
 ## Changelog: Features, Fixes & Hotfixes
 
-### Engines & Rendering
+### Dual Ending Presets, API & UI Upgrades
+- **[NEW] Categorized Dual Ending Presets (`N0`–`N12`, default `N11`):** Implemented 12 full `1920x1080` Dual Ending Screens across `go-engine` ([dual_ending.go](go-engine/internal/render/dual_ending.go)) and `mercuryc-engine` ([dual_ending.cpp](mercuryc-engine/src/dual_ending.cpp)), grouped by mood with mini thumbnail previews (`assets/ending_previews/`) and context tags in `webui/` ([EndingDesignPicker.tsx](webui/client/src/EndingDesignPicker.tsx)) and `gui-desktop/` ([app.py](gui-desktop/app.py)).
+- **[NEW] osu!api v2 Global Rank (Mania) & Nationality Flags:** Added cached OAuth2 + `users/{user}/mania` fetching with live avatar, country flag PNGs, global/country rank, and profile PP across `go-engine`, `mercuryc-engine` (WinHTTP), `py-engine`, and both UIs.
+- **[FIX] osu!api v2 `/attributes` 422 Error:** Filtered non-difficulty mod flags (`V2`, `MR`, `HD`, `FL`) so `/attributes` requests succeed cleanly for ScoreV2 replays.
+
+### Scoring Calibration (`N=300` Stratified Replay Benchmark: 150 SV1 + 150 SV2)
+- **[FIX] ScoreV2 vs osu!lazer Split:** Aligned osu!stable `ModScoreV2` scoring to `200,000` combo + `800,000` `acc^(2+2acc)` (keeping `150k/850k` for `lazer`), strict early release (`< End - 1.5*WMiss` → `0`), `> End + 1.5*W50` overhold miss, and `"50"` tail cap when LN head is missed/dropped (reducing 10th Dan P1/P2 score delta from `~90,000` down to `< 0.03%`).
+- **[FIX] ScoreV1 Raw LN & Combo Reset:** Removed the `/ 1.5` LN divisor on Classic ScoreV1 (`(|headErr| + |tailErr|) * 0.5`) and added the `combo % 384 == 0` `comboAddition = 100` reset while retaining `-100` on misses.
+
+### Prior Engine, Audio & UI Fixes
 - **[NEW] MercuryC Engine (`mercuryc-engine/`):** C++20 renderer with CUDA-GL Interop + PTX BT.709 RGBA→NV12 + Pinned-DMA supporting Single Mode, `GL_RGBA16F` Motion Blur, Design F HUD, Section Renders, and Dual Mode (`--replay2` / `--skin2`).
-- **[NEW] Dual Mode Comparison Replay (`--replay2`, `--skin2`):** Full head-to-head split-screen implementation in `go-engine` and `mercuryc-engine`, exposed via explicit Dual Mode panels in both `webui/` and `gui-desktop/`.
-- **[NEW] Section Renders (`--start-seconds`, `--end-seconds`):** Supports `MM:SS` timestamps across all 3 engines and both UIs.
-- **[FIX] Percy / Tail-in-Body LN Rendering:** Auto-detection of `BodyHasTopCap`, non-overlapping LN tail cap and body separation, progressive UV tail clipping while held, and 1px vertical `TextureAtlas` extrusion to eliminate bilinear dark seams.
-- **[FIX] Skin-Faithful Judgement Sprites:** `mercuryc-engine` now loads native `Hit300g..Hit0` / `mania-hit*` (`@2x` supported) sprites directly from each skin, replacing hardcoded text.
-- **[FIX] Compare Mode HitPosition & 1:1 Aspect Ratio:** Removed the `0.78×` column width shrink factor and matched Single Mode's bottom-anchored receptor sizing (`ky = arena_bot - key_logical_h * pf_scale_y * fit_scale`) so circular skins (e.g. *Josh's skin*) and bar skins (*663D*, *WindyS o2jam*) render with exact 1:1 proportions.
-
-### Scoring Accuracy (ScoreV1, ScoreV2 & Lazer)
-- **[FIX] ScoreV2 (`ModScoreV2 = 1 << 29`) & Lazer Scoring:**
-  - Implemented `TailNote.RELEASE_WINDOW_LENIENCE = 1.5` (`tailErr / 1.5`) matching osu!lazer's `DrawableHoldNoteTail.cs`.
-  - Implemented OD-dependent `300g` hit windows (`DifficultyRange(OD, 22.4, 19.4, 13.9)`) for ScoreV2/Lazer (`ManiaHitWindows.cs`), distinct from Classic ScoreV1's fixed `16.5ms`.
-  - Separated LN judgement counts: **1 judgement/LN** for ScoreV1 vs **2 judgements/LN (head + tail)** for ScoreV2/Lazer, paired with `ManiaScoreProcessor.cs` scoring (`150,000 * comboProgress + 850,000 * acc^(2 + 2*acc) * accProgress`).
-  - Added `ModDaycore (1 << 31)` to `modMult` (`0.5x`) and `[score-check]` reconciliation logging (verified within `0.088%–0.15%` on the 14,066-judgement 10th Dan LN Marathon).
-
-### Audio & UI Hotfixes
-- **[HOTFIX] Go Compare Mode Audio Distortion:** Fixed [compare.go](file:///d:/Mavier/go-engine/internal/render/compare.go) audio piping from a mismatched `44100 Hz int16` WAV header to raw `-f f32le -ar 48000 -ac 2` (eliminating `0.0 dB` static noise; verified clean at `-1.4 dB` peak with zero clipping).
-- **[HOTFIX] WebUI `RenderConfig.apply_dict` & `start_seconds`:** Moved `parse_time_spec` out of the `RenderConfig` class body and safely parsed empty/`MM:SS` strings in `clamp()` and `_write_temp_config()`.
-- **[HOTFIX] Running Peak Player Combo:** Updated bottom-left combo readout to track live `current / peak_combo_so_farx` instead of total map hit objects.
+- **[FIX] Percy / Tail-in-Body LN Rendering:** Auto-detection of `BodyHasTopCap`, non-overlapping LN tail cap and body separation, progressive UV tail clipping while held, and 1px vertical `TextureAtlas` extrusion.
+- **[FIX] Skin-Faithful Judgement Sprites & 1:1 HitPosition:** Native `Hit300g..Hit0` (`@2x`) sprites in MercuryC and bottom-anchored 1:1 receptor geometry in Compare Mode.
+- **[HOTFIX] Go Compare Audio, WebUI Config & Desktop GUI Layout:** Fixed `f32le 48kHz` audio piping in Go Compare Mode, `parse_time_spec` empty-string handling in `server.py`, and `db_lay.addLayout(r2_row)` in `gui-desktop/app.py`.

@@ -274,6 +274,7 @@ func RenderVideo(
 	bm *beatmap.Beatmap,
 	rep *replay.Replay,
 	meta osuapi.ResolvedMetadata,
+	prof osuapi.PlayerProfile,
 	sk *skin.SkinTextures,
 	sim *simulation.SimTimeline,
 	mixedPCMBytes []byte,
@@ -298,7 +299,7 @@ func RenderVideo(
 		return RenderStats{}, err
 	}
 
-	introImg := RenderIntroCard(meta, regFontData, boldFontData)
+	introImg := RenderIntroCardWithProfile(meta, prof, regFontData, boldFontData)
 	endingImg := RenderEndingCard(meta, rep, regFontData, boldFontData)
 	ringDiscImg := RenderProgressRingDisc(128)
 	headerImg := RenderTopLeftHeader(meta, regFontData, boldFontData)

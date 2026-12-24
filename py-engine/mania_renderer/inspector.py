@@ -12,7 +12,7 @@ import psutil
 
 from .beatmap import parse_osu
 from .config import RenderConfig
-from .osuapi import ResolvedMetadata, estimate_mania_star_rating, resolve_metadata_and_pp
+from .osuapi import ResolvedMetadata, estimate_mania_star_rating, fetch_player_profile, resolve_metadata_and_pp
 from .replay import Mods, Replay, parse_osr
 
 DEFAULT_OSU_DIR = r"D:\G\osu!\osu!"
@@ -287,6 +287,18 @@ def inspect_inputs(
         "star_rating": 0.0,
         "pp_achieved": 0.0,
         "from_api": False,
+        "player_profile": {
+            "user_id": 0,
+            "username": "",
+            "avatar_url": "",
+            "country_code": "",
+            "country_name": "",
+            "flag_url": "",
+            "global_rank": 0,
+            "country_rank": 0,
+            "profile_pp": 0.0,
+            "from_api": False,
+        },
     }
 
     rep: Optional[Replay] = None
@@ -309,6 +321,11 @@ def inspect_inputs(
                 "50": rep.count_50,
                 "miss": rep.count_miss,
             }
+            if rep.player_name:
+                prof = fetch_player_profile(
+                    rep.player_name, offline=offline, env_root=repo_root, fetch_images=False
+                )
+                result["player_profile"] = prof.to_dict()
         except Exception as exc:
             result["ok"] = False
             result["error"] = f"Failed to parse replay: {exc}"

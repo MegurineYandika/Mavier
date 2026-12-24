@@ -586,7 +586,7 @@ RGBAImage load_background(const Beatmap& bm, int width, int height, double bg_di
     return decode_bitmap_gdiplus(&canvas, 0, 0);
 }
 
-RGBAImage render_intro_card(const ResolvedMetadata& meta) {
+RGBAImage render_intro_card(const ResolvedMetadata& meta, const PlayerProfile& prof) {
     ensure_gdiplus();
     const int w = 860, h = 230;
     Gdiplus::Bitmap bmp(w, h, PixelFormat32bppARGB);
@@ -630,6 +630,42 @@ RGBAImage render_intro_card(const ResolvedMetadata& meta) {
         mods_str += m;
     }
     g.DrawString(utf8_to_wide(mods_str).c_str(), -1, &f_badge, Gdiplus::PointF(260, 162), &wh);
+
+    if (!prof.username.empty() && (prof.global_rank > 0 || !prof.country_code.empty())) {
+        std::string ptxt = prof.username;
+        if (prof.global_rank > 0) ptxt += "  #" + format_with_commas(prof.global_rank);
+        if (!prof.country_code.empty()) ptxt += " [" + prof.country_code + "]";
+        Gdiplus::Font f_sm(&ff, 16, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+        Gdiplus::StringFormat rsf;
+        rsf.SetAlignment(Gdiplus::StringAlignmentFar);
+        rsf.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        rsf.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+        Gdiplus::SolidBrush pcol(Gdiplus::Color(245, 210, 234, 255));
+        float text_right = w - 26.0f;
+        RGBAImage flag_img = decode_image_bytes(prof.flag_bytes, 48, 32);
+        if (flag_img.width > 0 && flag_img.height > 0) {
+            Gdiplus::Bitmap fb(flag_img.width, flag_img.height, PixelFormat32bppARGB);
+            Gdiplus::BitmapData fbd;
+            Gdiplus::Rect frc(0, 0, flag_img.width, flag_img.height);
+            if (fb.LockBits(&frc, Gdiplus::ImageLockModeWrite, PixelFormat32bppARGB, &fbd) == Gdiplus::Ok) {
+                for (int y = 0; y < flag_img.height; ++y) {
+                    const uint8_t* s = &flag_img.pixels[static_cast<size_t>(y) * flag_img.width * 4];
+                    uint8_t* d = static_cast<uint8_t*>(fbd.Scan0) + y * fbd.Stride;
+                    for (int x = 0; x < flag_img.width; ++x) {
+                        d[x * 4 + 0] = s[x * 4 + 2];
+                        d[x * 4 + 1] = s[x * 4 + 1];
+                        d[x * 4 + 2] = s[x * 4 + 0];
+                        d[x * 4 + 3] = s[x * 4 + 3];
+                    }
+                }
+                fb.UnlockBits(&fbd);
+                g.DrawImage(&fb, w - 52.0f, 162.0f, 24.0f, 16.0f);
+                text_right = w - 60.0f;
+            }
+        }
+        Gdiplus::RectF prc(430.0f, 152.0f, text_right - 430.0f, 36.0f);
+        g.DrawString(utf8_to_wide(ptxt).c_str(), -1, &f_sm, prc, &rsf, &pcol);
+    }
 
     return decode_bitmap_gdiplus(&bmp, 0, 0);
 }
@@ -1135,8 +1171,44 @@ RGBAImage render_compare_label(const std::string& txt, int w, int h, float font_
     return decode_bitmap_gdiplus(&bmp, 0, 0);
 }
 
-RGBAImage render_compare_avatar(const std::string& name, int size) {
+RGBAImage render_compare_avatar(const std::string& name, const std::vector<uint8_t>& avatar_bytes, int size) {
     ensure_gdiplus();
+    RGBAImage decoded = decode_image_bytes(avatar_bytes, size, size);
+    if (decoded.width > 0 && decoded.height > 0) {
+        RGBAImage out{size, size, std::vector<uint8_t>(static_cast<size_t>(size) * size * 4, 0)};
+        // Center-crop square resample + circular anti-aliased clip + white ring
+        int side = std::min(decoded.width, decoded.height);
+        int ox = (decoded.width - side) / 2;
+        int oy = (decoded.height - side) / 2;
+        double cx = size * 0.5, cy = size * 0.5;
+        double r_out = cx - 2.0, r_in = r_out - size * 0.05;
+        for (int y = 0; y < size; ++y) {
+            for (int x = 0; x < size; ++x) {
+                double d = std::hypot((x + 0.5) - cx, (y + 0.5) - cy);
+                if (d > r_out + 1.0) continue;
+                size_t doff = (static_cast<size_t>(y) * size + x) * 4;
+                if (d <= r_in) {
+                    double sx = ox + ((x + 0.5) / size) * side - 0.5;
+                    double sy = oy + ((y + 0.5) / size) * side - 0.5;
+                    int ix = std::clamp(static_cast<int>(std::lround(sx)), 0, decoded.width - 1);
+                    int iy = std::clamp(static_cast<int>(std::lround(sy)), 0, decoded.height - 1);
+                    size_t soff = (static_cast<size_t>(iy) * decoded.width + ix) * 4;
+                    out.pixels[doff + 0] = decoded.pixels[soff + 0];
+                    out.pixels[doff + 1] = decoded.pixels[soff + 1];
+                    out.pixels[doff + 2] = decoded.pixels[soff + 2];
+                    out.pixels[doff + 3] = 255;
+                } else {
+                    double cov = std::clamp(r_out - d + 0.5, 0.0, 1.0);
+                    out.pixels[doff + 0] = 245;
+                    out.pixels[doff + 1] = 250;
+                    out.pixels[doff + 2] = 255;
+                    out.pixels[doff + 3] = static_cast<uint8_t>(std::lround(255.0 * cov));
+                }
+            }
+        }
+        return out;
+    }
+
     Gdiplus::Bitmap bmp(size, size, PixelFormat32bppARGB);
     Gdiplus::Graphics g(&bmp);
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -1159,6 +1231,77 @@ RGBAImage render_compare_avatar(const std::string& name, int size) {
     Gdiplus::SolidBrush br(Gdiplus::Color(255, 245, 250, 255));
     Gdiplus::RectF rc(0, 0, static_cast<float>(size), static_cast<float>(size));
     g.DrawString(utf8_to_wide(lbl).c_str(), -1, &f, rc, &sf, &br);
+    return decode_bitmap_gdiplus(&bmp, 0, 0);
+}
+
+RGBAImage render_compare_player_tag(const PlayerProfile& prof, const std::string& fallback_name, int w, int h, bool align_right) {
+    ensure_gdiplus();
+    std::string name = !prof.username.empty() ? prof.username : fallback_name;
+    std::string sub = prof.format_subline();
+    RGBAImage flag_img = decode_image_bytes(prof.flag_bytes, 64, 44);
+    bool has_flag = (flag_img.width > 0 && flag_img.height > 0);
+    bool has_sub = !sub.empty();
+    const int flag_w = 34, flag_h = 22, gap = 10;
+
+    Gdiplus::Bitmap bmp(w, h, PixelFormat32bppARGB);
+    Gdiplus::Graphics g(&bmp);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
+    g.Clear(Gdiplus::Color(0, 0, 0, 0));
+
+    float top_y = has_sub ? 8.0f : ((h - 34.0f) * 0.5f);
+    Gdiplus::FontFamily ff(L"Segoe UI");
+    Gdiplus::Font fn(&ff, 26.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+    std::wstring wname = utf8_to_wide(name);
+
+    float avail = static_cast<float>(w - 8 - (has_flag ? (flag_w + gap) : 0));
+    Gdiplus::RectF bound;
+    g.MeasureString(wname.c_str(), -1, &fn, Gdiplus::PointF(0, 0), &bound);
+    float tw = std::min(avail, bound.Width);
+
+    float tx = align_right ? (w - 4.0f - (has_flag ? (flag_w + gap) : 0.0f) - tw) : (4.0f + (has_flag ? (flag_w + gap) : 0.0f));
+    float fx = align_right ? (w - 4.0f - flag_w) : 4.0f;
+
+    if (has_flag) {
+        Gdiplus::Bitmap fb(flag_img.width, flag_img.height, PixelFormat32bppARGB);
+        Gdiplus::BitmapData fbd;
+        Gdiplus::Rect frc(0, 0, flag_img.width, flag_img.height);
+        if (fb.LockBits(&frc, Gdiplus::ImageLockModeWrite, PixelFormat32bppARGB, &fbd) == Gdiplus::Ok) {
+            for (int y = 0; y < flag_img.height; ++y) {
+                const uint8_t* s = &flag_img.pixels[static_cast<size_t>(y) * flag_img.width * 4];
+                uint8_t* d = static_cast<uint8_t*>(fbd.Scan0) + y * fbd.Stride;
+                for (int x = 0; x < flag_img.width; ++x) {
+                    d[x * 4 + 0] = s[x * 4 + 2];
+                    d[x * 4 + 1] = s[x * 4 + 1];
+                    d[x * 4 + 2] = s[x * 4 + 0];
+                    d[x * 4 + 3] = s[x * 4 + 3];
+                }
+            }
+            fb.UnlockBits(&fbd);
+            g.DrawImage(&fb, fx, top_y + 6.0f, static_cast<float>(flag_w), static_cast<float>(flag_h));
+        }
+    }
+
+    Gdiplus::StringFormat nsf;
+    nsf.SetAlignment(align_right ? Gdiplus::StringAlignmentFar : Gdiplus::StringAlignmentNear);
+    nsf.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    nsf.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+    nsf.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+    Gdiplus::SolidBrush sh(Gdiplus::Color(195, 0, 0, 0));
+    Gdiplus::SolidBrush wh(Gdiplus::Color(255, 255, 255, 255));
+    float rx0 = align_right ? 4.0f : tx;
+    float rw = align_right ? (w - 4.0f - (has_flag ? (flag_w + gap) : 0.0f) - 4.0f) : (w - tx - 4.0f);
+    g.DrawString(wname.c_str(), -1, &fn, Gdiplus::RectF(rx0 + 2.0f, top_y + 2.0f, rw, 34.0f), &nsf, &sh);
+    g.DrawString(wname.c_str(), -1, &fn, Gdiplus::RectF(rx0, top_y, rw, 34.0f), &nsf, &wh);
+
+    if (has_sub) {
+        Gdiplus::Font fs(&ff, 15.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+        Gdiplus::SolidBrush sub_col(Gdiplus::Color(240, 125, 228, 255));
+        std::wstring wsub = utf8_to_wide(sub);
+        g.DrawString(wsub.c_str(), -1, &fs, Gdiplus::RectF(6.0f, h - 25.0f, w - 8.0f, 22.0f), &nsf, &sh);
+        g.DrawString(wsub.c_str(), -1, &fs, Gdiplus::RectF(4.0f, h - 27.0f, w - 8.0f, 22.0f), &nsf, &sub_col);
+    }
+
     return decode_bitmap_gdiplus(&bmp, 0, 0);
 }
 

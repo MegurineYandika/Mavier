@@ -113,6 +113,8 @@ class RenderRequest(BaseModel):
     lazer_windows: bool = False
     # Modular HUD & Intro Toggles
     intro_duration: float = 4.0
+    ending_duration: float = 4.5
+    ending_design: str = "n11"
     show_ur_bar: bool = True
     show_judgement_counter: bool = True
     show_early_late: bool = True
@@ -485,6 +487,15 @@ async def api_inspect(req: InspectRequest) -> Dict[str, Any]:
         req.offline,
         REPO_ROOT,
     )
+
+
+@app.get("/api/ending-previews/{code}.png")
+async def api_ending_preview(code: str) -> FileResponse:
+    safe = "".join(c for c in code.lower() if c.isalnum())
+    target = REPO_ROOT / "assets" / "ending_previews" / f"{safe}.png"
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Ending preview not found")
+    return FileResponse(target, media_type="image/png")
 
 
 @app.post("/api/browse")

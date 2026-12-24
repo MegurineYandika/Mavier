@@ -34,6 +34,23 @@ void RenderConfig::clamp() {
     if (score_mode != "auto" && score_mode != "v1" && score_mode != "v2" && score_mode != "lazer") {
         score_mode = "auto";
     }
+    // Normalize ending_design -> n0..n12
+    {
+        std::string s = ending_design;
+        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        while (!s.empty() && s.front() == ' ') s.erase(s.begin());
+        while (!s.empty() && s.back() == ' ') s.pop_back();
+        if (s == "off" || s == "none" || s == "0" || s == "n0" || s == "design_0") {
+            ending_design = "n0";
+        } else {
+            if (s.rfind("design_", 0) == 0) s = s.substr(7);
+            if (!s.empty() && s[0] == 'n') s = s.substr(1);
+            int num = std::atoi(s.c_str());
+            if (s == "0") ending_design = "n0";
+            else if (num >= 1 && num <= 12) ending_design = "n" + std::to_string(num);
+            else ending_design = "n11";
+        }
+    }
 }
 
 double RenderConfig::parse_time_spec(const std::string& s) {
@@ -107,6 +124,7 @@ bool RenderConfig::load_from_file(const std::string& path) {
 
     get_dbl("intro_duration", intro_duration);
     get_dbl("ending_duration", ending_duration);
+    get_str("ending_design", ending_design);
     get_dbl("start_seconds", start_seconds);
     get_dbl("end_seconds", end_seconds);
     get_str("score_mode", score_mode);

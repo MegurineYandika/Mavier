@@ -274,6 +274,7 @@ SimTimeline simulate_replay(const Beatmap& bm, const Replay& rep, bool lazer_win
                 st.has_release_time = true;
                 st.release_time = std::min(rel_t, obj.end_time + hw.wmiss * 1.5);
 
+                double over_lim = is_split_ln_sim ? (hw.w50 * 1.5) : (hw.wmiss * 1.5);
                 if (j == "0") {
                     st.missed = true;
                     st.dropped = true;
@@ -281,26 +282,36 @@ SimTimeline simulate_replay(const Beatmap& bm, const Replay& rep, bool lazer_win
                     st.missing_start_time = pt;
                     sim.hit_events.push_back(HitEvent{pt, col, "0", err, false});
                     if (is_split_ln_sim) {
-                        sim.hit_events.push_back(HitEvent{std::max(pt, obj.end_time), col, "0", err, true});
+                        if (rel_t > obj.end_time + over_lim) {
+                            double over_t = obj.end_time + over_lim;
+                            st.hit_time = over_t;
+                            st.release_time = over_t;
+                            sim.hit_events.push_back(HitEvent{over_t, col, "0", over_lim, true});
+                        } else if (rel_t >= obj.end_time - hw.wmiss * 1.5) {
+                            st.hit_time = rel_t;
+                            st.release_time = rel_t;
+                            sim.hit_events.push_back(HitEvent{rel_t, col, "50", rel_err, true});
+                        } else {
+                            sim.hit_events.push_back(HitEvent{rel_t, col, "0", rel_err, true});
+                        }
                     }
                 } else {
                     if (is_split_ln_sim) {
                         sim.hit_events.push_back(HitEvent{pt, col, j, err, false});
                     }
-                    if (rel_t > obj.end_time + hw.wmiss * 1.5) {
-                        double over_t = obj.end_time + hw.wmiss * 1.5;
+                    if (rel_t > obj.end_time + over_lim) {
+                        double over_t = obj.end_time + over_lim;
                         st.hit_time = over_t;
                         st.release_time = over_t;
-                        sim.hit_events.push_back(HitEvent{over_t, col, "50", hw.wmiss * 1.5, true});
+                        sim.hit_events.push_back(HitEvent{over_t, col, is_split_ln_sim ? "0" : "50", over_lim, true});
                     } else if (rel_t >= obj.end_time - hw.wmiss * 1.5) {
-                        // TailNote.RELEASE_WINDOW_LENIENCE = 1.5 (DrawableHoldNoteTail.cs:58-60)
                         std::string cj = is_split_ln_sim
                             ? judge_error(std::abs(rel_err) / 1.5, hw)
-                            : judge_error((std::abs(err) + std::abs(rel_err) / 1.5) * 0.5, hw);
+                            : judge_error((std::abs(err) + std::abs(rel_err)) * 0.5, hw);
                         st.hit_time = rel_t;
                         st.release_time = rel_t;
                         sim.hit_events.push_back(HitEvent{rel_t, col, cj, rel_err, true});
-                    } else if (rel_t >= obj.end_time - hw.wmiss * 2.0) {
+                    } else if (!is_split_ln_sim && rel_t >= obj.end_time - hw.wmiss * 2.0) {
                         st.dropped = true;
                         st.has_missing_time = true;
                         st.missing_start_time = rel_t;
@@ -403,8 +414,11 @@ SimTimeline simulate_replay(const Beatmap& bm, const Replay& rep, bool lazer_win
             }
             double combo_prog = cum_combo_score_v2 / max_combo_score_total;
             double acc_prog = static_cast<double>(total_h) / total_notes;
-            live_score = static_cast<int>(std::llround((150000.0 * combo_prog + 850000.0 * std::pow(acc_norm, 2.0 + 2.0 * acc_norm) * acc_prog) * mod_mult));
+            double w_combo = (mode == "lazer") ? 150000.0 : 200000.0;
+            double w_acc   = (mode == "lazer") ? 850000.0 : 800000.0;
+            live_score = static_cast<int>(std::llround((w_combo * combo_prog + w_acc * std::pow(acc_norm, 2.0 + 2.0 * acc_norm) * acc_prog) * mod_mult));
         } else {
+            if (combo > 0 && combo % 384 == 0) bonus = 100.0;
             bonus = std::clamp(bonus + hb - hpun, 0.0, 100.0);
             score_f += (500000.0 * mod_mult / total_notes) * (hv / 320.0) +
                        (500000.0 * mod_mult / total_notes) * (hbv * std::sqrt(bonus) / 320.0);

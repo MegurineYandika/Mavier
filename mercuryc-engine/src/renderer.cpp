@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "cuda_nv12.hpp"
+#include "dual_ending.hpp"
 
 #include <windows.h>
 #include <GL/gl.h>
@@ -294,6 +295,7 @@ bool render_video(
     const SimTimeline& sim,
     const SkinTextures& skin,
     const ResolvedMetadata& meta,
+    const PlayerProfile& prof,
     const TimedDifficulty& timed_diff,
     const std::string& audio_wav_path,
     const std::string& out_mp4,
@@ -327,7 +329,7 @@ bool render_video(
         for (int x = 0; x < 4; ++x) grad_v_img.pixels[(static_cast<size_t>(y) * 4 + x) * 4 + 3] = a;
     }
     UVRect grad_v_uv = atlas.add("grad_v", grad_v_img, true);
-    RGBAImage intro_img = render_intro_card(meta);
+    RGBAImage intro_img = render_intro_card(meta, prof);
     UVRect intro_uv = atlas.add("intro", intro_img, false);
     RGBAImage ending_img = render_ending_card(meta, rep);
     UVRect ending_uv = atlas.add("ending", ending_img, false);
@@ -1301,6 +1303,8 @@ bool render_compare_video(
     const SkinTextures& sk2,
     const ResolvedMetadata& meta1,
     const ResolvedMetadata& meta2,
+    const PlayerProfile& prof1,
+    const PlayerProfile& prof2,
     const TimedDifficulty& td1,
     const TimedDifficulty& td2,
     const std::string& audio_wav_path,
@@ -1330,10 +1334,10 @@ bool render_compare_video(
     GlyphAtlas g_atlas = build_hud_glyph_atlas(56);
     UVRect g_uv = atlas.add("glyphs", g_atlas.image, false);
 
-    UVRect av1_uv = atlas.add("av1", render_compare_avatar(rep1.player_name, 84), false);
-    UVRect av2_uv = atlas.add("av2", render_compare_avatar(rep2.player_name, 84), false);
-    UVRect p1_tag_uv = atlas.add("p1tag", render_compare_label(rep1.player_name, 400, 46, 28, ColorRGBA{255, 255, 255, 255}, 0), false);
-    UVRect p2_tag_uv = atlas.add("p2tag", render_compare_label(rep2.player_name, 400, 46, 28, ColorRGBA{255, 255, 255, 255}, 2), false);
+    UVRect av1_uv = atlas.add("av1", render_compare_avatar(rep1.player_name, prof1.avatar_bytes, 84), false);
+    UVRect av2_uv = atlas.add("av2", render_compare_avatar(rep2.player_name, prof2.avatar_bytes, 84), false);
+    UVRect p1_tag_uv = atlas.add("p1tag", render_compare_player_tag(prof1, rep1.player_name, 410, 74, false), false);
+    UVRect p2_tag_uv = atlas.add("p2tag", render_compare_player_tag(prof2, rep2.player_name, 410, 74, true), false);
     UVRect top_trap_uv = atlas.add("toptrap", render_compare_trapezoid(meta1), false);
     UVRect meta_table_uv = atlas.add("metatable", render_compare_meta_table(bm, meta1), false);
     UVRect emblem_uv = atlas.add("emblem", render_mavier_emblem(112), false);
@@ -1397,6 +1401,24 @@ bool render_compare_video(
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, bg_img.width, bg_img.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, bg_img.pixels.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    }
+
+    GLuint dual_end_tex = 0;
+    bool has_dual_end = (cfg.ending_duration > 0.0 && cfg.ending_design != "n0");
+    if (has_dual_end) {
+        DualEndingData end_data = build_dual_ending_data(bm, rep1, rep2, meta1, meta2, prof1, prof2, sim1, sim2, td1.graph_bins);
+        RGBAImage end_img = render_dual_ending_screen(cfg.ending_design, end_data);
+        if (end_img.width > 0 && end_img.height > 0) {
+            glGenTextures(1, &dual_end_tex);
+            glBindTexture(GL_TEXTURE_2D, dual_end_tex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, end_img.width, end_img.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, end_img.pixels.data());
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        } else {
+            has_dual_end = false;
+        }
     }
 
     constexpr int max_instances = 16384;
@@ -1772,9 +1794,9 @@ bool render_compare_video(
 
         n = push_inst(n, 0, 0, static_cast<float>(width), arena_top, white_uv, 0.04f, 0.05f, 0.09f, 0.72f);
         n = push_inst(n, 22 * s_res, 12 * s_res, 84 * s_res, 84 * s_res, av1_uv, 1, 1, 1, 1);
-        n = push_inst(n, 118 * s_res, 31 * s_res, 400 * s_res, 46 * s_res, p1_tag_uv, 1, 1, 1, 1);
+        n = push_inst(n, 118 * s_res, 17 * s_res, 410 * s_res, 74 * s_res, p1_tag_uv, 1, 1, 1, 1);
         n = push_inst(n, static_cast<float>(width) - 106 * s_res, 12 * s_res, 84 * s_res, 84 * s_res, av2_uv, 1, 1, 1, 1);
-        n = push_inst(n, static_cast<float>(width) - 518 * s_res, 31 * s_res, 400 * s_res, 46 * s_res, p2_tag_uv, 1, 1, 1, 1);
+        n = push_inst(n, static_cast<float>(width) - 528 * s_res, 17 * s_res, 410 * s_res, 74 * s_res, p2_tag_uv, 1, 1, 1, 1);
         n = push_inst(n, half_w - 290 * s_res, 6 * s_res, 580 * s_res, 96 * s_res, top_trap_uv, 1, 1, 1, 1);
 
         n = push_inst(n, 12 * s_res, arena_bot - 50 * s_res, 200 * s_res, 28 * s_res, date1_uv, 1, 1, 1, 1);
@@ -1790,6 +1812,26 @@ bool render_compare_video(
             glp.glBindBuffer(GL_ARRAY_BUFFER, inst_vbo);
             glp.glBufferSubData(GL_ARRAY_BUFFER, 0, n * floats_per_inst * 4, inst_cpu.data());
             glp.glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, n);
+        }
+        if (has_dual_end && t_map >= bm.last_object_time + 1000.0) {
+            bool evis = false;
+            double dim_a = 0.0, card_a = 0.0, slide_y = 0.0, sc = 1.0;
+            ending_animation_state(video_sec, total_video_sec - cfg.ending_duration, cfg.ending_duration, evis, dim_a, card_a, slide_y, sc);
+            if (evis && card_a > 0.01) {
+                int dim_n = push_inst(0, 0, 0, static_cast<float>(width), static_cast<float>(height), white_uv, 0.02f, 0.03f, 0.06f, static_cast<float>(dim_a));
+                glp.glBindBuffer(GL_ARRAY_BUFFER, inst_vbo);
+                glp.glBufferSubData(GL_ARRAY_BUFFER, 0, dim_n * floats_per_inst * 4, inst_cpu.data());
+                glp.glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, dim_n);
+
+                float ew = static_cast<float>(width * sc);
+                float eh = static_cast<float>(height * sc);
+                float ex = (static_cast<float>(width) - ew) * 0.5f;
+                float ey = (static_cast<float>(height) - eh) * 0.5f + static_cast<float>(slide_y) * s_res;
+                float end_quad[12] = {ex, ey, ew, eh, 0, 0, 1, 1, 1, 1, 1, static_cast<float>(card_a)};
+                glBindTexture(GL_TEXTURE_2D, dual_end_tex);
+                glp.glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(end_quad), end_quad);
+                glp.glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
+            }
         }
         glFinish();
 

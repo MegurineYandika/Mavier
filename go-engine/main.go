@@ -58,7 +58,8 @@ func main() {
 
 	// Modular HUD & Intro
 	introDuration := flag.Float64("intro-duration", def.IntroDuration, "Intro card duration in seconds (0 = off)")
-	endingDuration := flag.Float64("ending-duration", def.EndingDuration, "osu!lazer-style ending results screen duration in seconds (0 = off)")
+	endingDuration := flag.Float64("ending-duration", def.EndingDuration, "Ending results screen duration in seconds (0 = off)")
+	endingDesign := flag.String("ending-design", def.EndingDesign, "Dual ending screen preset (n0=off, n1..n12)")
 	showURBar := flag.Bool("show-ur-bar", def.ShowURBar, "Show hit-error UR bar")
 	showJudgementCounter := flag.Bool("show-judgement-counter", def.ShowJudgementCounter, "Show judgement counter panel")
 	showEarlyLate := flag.Bool("show-early-late", def.ShowEarlyLate, "Show Early/Late counter (100/50 hits)")
@@ -163,6 +164,9 @@ func main() {
 	if setFlags["ending-duration"] {
 		cfg.EndingDuration = *endingDuration
 	}
+	if setFlags["ending-design"] {
+		cfg.EndingDesign = *endingDesign
+	}
 	if setFlags["show-ur-bar"] {
 		cfg.ShowURBar = *showURBar
 	}
@@ -227,6 +231,11 @@ func main() {
 	assetsDir := filepath.Join(repoRoot, "assets")
 
 	meta := osuapi.ResolveMetadataAndPP(bm, rep, *offline, repoRoot)
+	prof1 := osuapi.FetchPlayerProfile(rep.PlayerName, *offline, repoRoot)
+	if prof1.FromAPI {
+		fmt.Printf("[osuapi] P1=%s global_rank=#%d country=%s(#%d) profile_pp=%.0f\n",
+			prof1.Username, prof1.GlobalRank, prof1.CountryCode, prof1.CountryRank, prof1.ProfilePP)
+	}
 	sim := simulation.SimulateReplayWithMode(bm, rep, cfg.LazerWindows, cfg.ScoreMode)
 	fmt.Printf("[score-check] P1 mode=%s sim_score=%d osr_score=%d diff=%+d sim_acc=%.2f%%\n",
 		sim.ScoreMode, sim.FinalScore, rep.TotalScore, sim.FinalScore-int(rep.TotalScore), sim.FinalAcc)
@@ -242,7 +251,7 @@ func main() {
 		videoEndMapMs = math.Min(fullEndMapMs, fullStartMapMs+cfg.EndSeconds*1000.0*rate)
 	}
 	totalVideoSec := math.Max(1.0, ((videoEndMapMs-videoStartMapMs)/rate)/1000.0)
-	if cfg.EndingDuration > 0 && videoEndMapMs >= bm.LastObjectTime+1000.0 && *replay2Path == "" {
+	if cfg.EndingDuration > 0 && videoEndMapMs >= bm.LastObjectTime+1000.0 && (*replay2Path == "" || cfg.EndingDesign != "n0") {
 		totalVideoSec += cfg.EndingDuration
 	}
 	if *maxSeconds > 0 && *maxSeconds < totalVideoSec {
@@ -259,6 +268,11 @@ func main() {
 			os.Exit(1)
 		}
 		meta2 := osuapi.ResolveMetadataAndPP(bm, rep2, *offline, repoRoot)
+		prof2 := osuapi.FetchPlayerProfile(rep2.PlayerName, *offline, repoRoot)
+		if prof2.FromAPI {
+			fmt.Printf("[osuapi] P2=%s global_rank=#%d country=%s(#%d) profile_pp=%.0f\n",
+				prof2.Username, prof2.GlobalRank, prof2.CountryCode, prof2.CountryRank, prof2.ProfilePP)
+		}
 		sim2 := simulation.SimulateReplayWithMode(bm, rep2, cfg.LazerWindows, cfg.ScoreMode)
 		fmt.Printf("[score-check] P2 mode=%s sim_score=%d osr_score=%d diff=%+d sim_acc=%.2f%%\n",
 			sim2.ScoreMode, sim2.FinalScore, rep2.TotalScore, sim2.FinalScore-int(rep2.TotalScore), sim2.FinalAcc)
@@ -266,8 +280,6 @@ func main() {
 		if *skin2Path != "" {
 			sk2 = skin.LoadSkin(*skin2Path, bm.KeyCount, boldFont)
 		}
-		av1 := osuapi.FetchPlayerAvatar(rep.PlayerName, *offline, repoRoot)
-		av2 := osuapi.FetchPlayerAvatar(rep2.PlayerName, *offline, repoRoot)
 		// Comparison mode: ALL HITSOUNDS REMOVED (music-only!)
 		var musicBytes []byte
 		if !*noAudio {
@@ -276,8 +288,8 @@ func main() {
 		}
 		initSec := time.Since(tInitStart).Seconds()
 		stats, err := render.RenderCompareVideo(
-			bm, rep, rep2, meta, meta2, sk, sk2, sim, sim2,
-			av1, av2, musicBytes, regFont, boldFont,
+			bm, rep, rep2, meta, meta2, prof1, prof2, sk, sk2, sim, sim2,
+			musicBytes, regFont, boldFont,
 			*outPath, cfg, videoStartMapMs, totalVideoSec, *noAudio,
 		)
 		if err != nil {
@@ -304,7 +316,7 @@ func main() {
 	initSec := time.Since(tInitStart).Seconds()
 
 	stats, err := render.RenderVideo(
-		bm, rep, meta, sk, sim, mixedBytes,
+		bm, rep, meta, prof1, sk, sim, mixedBytes,
 		regFont, boldFont,
 		*outPath, cfg,
 		videoStartMapMs, totalVideoSec, *noAudio,

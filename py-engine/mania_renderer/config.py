@@ -43,6 +43,7 @@ class RenderConfig:
     # Modular HUD & Intro
     intro_duration: float = 4.0
     ending_duration: float = 4.5
+    ending_design: str = "n11"
     show_ur_bar: bool = True
     show_judgement_counter: bool = True
     show_early_late: bool = True
@@ -79,6 +80,24 @@ class RenderConfig:
         self.end_seconds = parse_time_spec(self.end_seconds)
         if self.score_mode not in ("auto", "v1", "v2", "lazer"):
             self.score_mode = "auto"
+        s = str(self.ending_design or "n11").strip().lower()
+        if s in ("off", "none", "0", "n0", "design_0"):
+            self.ending_design = "n0"
+        else:
+            if s.startswith("design_"):
+                s = s[7:]
+            if s.startswith("n"):
+                s = s[1:]
+            try:
+                num = int(s)
+                if num == 0:
+                    self.ending_design = "n0"
+                elif 1 <= num <= 12:
+                    self.ending_design = f"n{num}"
+                else:
+                    self.ending_design = "n11"
+            except ValueError:
+                self.ending_design = "n11"
 
     def apply_dict(self, data: Dict[str, Any]) -> None:
         valid = set(asdict(self).keys())

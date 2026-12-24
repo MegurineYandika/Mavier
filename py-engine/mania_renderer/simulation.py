@@ -91,6 +91,7 @@ class ObjectState:
     release_time: Optional[float] = None
     judged: bool = False
     missed: bool = False
+    head_missed: bool = False
     holding: bool = False
     dropped: bool = False
     missing_start_time: Optional[float] = None
@@ -287,10 +288,15 @@ def simulate_replay(bm: Beatmap, replay: Replay, lazer_windows: bool = False, sc
                 if is_split_ln:
                     # TailNote.RELEASE_WINDOW_LENIENCE = 1.5 (DrawableHoldNoteTail.cs:58-60)
                     j = _judge_error(tail_err / 1.5, hw)
+                    if (st.dropped or st.head_missed) and j not in ("0", "50"):
+                        j = "50"
                 else:
-                    combined = (abs(st.head_error) + tail_err / 1.5) * 0.5
+                    # osu!stable ScoreV1 averages raw |head_err| and |tail_err| without /1.5 (verified N=150)
+                    combined = (abs(st.head_error) + tail_err) * 0.5
                     j = _judge_error(combined, hw)
                 st.judged = True
+                if j == "0":
+                    st.missed = True
                 st.holding = False
                 st.hit_time = t_now
                 st.release_time = t_now
@@ -301,22 +307,26 @@ def simulate_replay(bm: Beatmap, replay: Replay, lazer_windows: bool = False, sc
                 st.holding = False
                 st.release_time = t_now
                 st.missing_start_time = t_now
-                if t_now >= obj.end_time - hw.wmiss * 2.0:
-                    st.judged = True
+                st.judged = True
+                if (not is_split_ln) and t_now >= obj.end_time - hw.wmiss * 2.0:
                     hit_events.append(HitEvent(t_now, col, "50", t_now - obj.end_time, is_hold_end=True))
                 else:
-                    st.judged = True
                     st.missed = True
                     hit_events.append(HitEvent(t_now, col, "0", t_now - obj.end_time, is_hold_end=True))
             active_hold[col] = None
-        elif t_now > obj.end_time + hw.wmiss * 1.5:
-            # Held past release window
-            st.judged = True
-            st.holding = False
-            st.hit_time = obj.end_time + hw.wmiss * 1.5
-            st.release_time = st.hit_time
-            hit_events.append(HitEvent(st.hit_time, col, "50", hw.wmiss * 1.5, is_hold_end=True))
-            active_hold[col] = None
+        else:
+            over_lim = (hw.w50 * 1.5) if is_split_ln else (hw.wmiss * 1.5)
+            if t_now > obj.end_time + over_lim:
+                # Held past release window
+                st.judged = True
+                st.holding = False
+                st.hit_time = obj.end_time + over_lim
+                st.release_time = st.hit_time
+                oj = "0" if is_split_ln else "50"
+                if is_split_ln:
+                    st.missed = True
+                hit_events.append(HitEvent(st.hit_time, col, oj, over_lim, is_hold_end=True))
+                active_hold[col] = None
 
     prev_mask = 0
     for f in frames:
@@ -385,6 +395,8 @@ def simulate_replay(bm: Beatmap, replay: Replay, lazer_windows: bool = False, sc
                             st.press_time = t
                             if is_split_ln:
                                 hj = _judge_error(abs(dt), hw)
+                                if hj == "0":
+                                    st.head_missed = True
                                 hit_events.append(HitEvent(t, col, hj, dt))
                             active_hold[col] = idx
                             col_ptr[col] += 1
@@ -392,6 +404,8 @@ def simulate_replay(bm: Beatmap, replay: Replay, lazer_windows: bool = False, sc
                             j = _judge_error(abs(dt), hw)
                             st.judged = True
                             st.hit_time = t
+                            if j == "0":
+                                st.missed = True
                             hit_events.append(HitEvent(t, col, j, dt))
                             col_ptr[col] += 1
                     else:
@@ -524,8 +538,11 @@ def simulate_replay(bm: Beatmap, replay: Replay, lazer_windows: bool = False, sc
                 cum_combo_score_v2 += base_c * lv
             combo_prog = cum_combo_score_v2 / max_combo_score_total
             acc_prog = done / float(total_notes)
-            live_score = int(round((150_000.0 * combo_prog + 850_000.0 * (acc_norm ** (2.0 + 2.0 * acc_norm)) * acc_prog) * mod_mult))
+            w_combo, w_acc = (150_000.0, 850_000.0) if mode == "lazer" else (200_000.0, 800_000.0)
+            live_score = int(round((w_combo * combo_prog + w_acc * (acc_norm ** (2.0 + 2.0 * acc_norm)) * acc_prog) * mod_mult))
         else:
+            if combo > 0 and combo % 384 == 0:
+                bonus = 100.0
             bonus = max(0.0, min(100.0, bonus + hb - hpun))
             base_part = (500_000.0 * mod_mult / total_notes) * (hv / 320.0)
             bonus_part = (500_000.0 * mod_mult / total_notes) * (hbv * math.sqrt(bonus) / 320.0)

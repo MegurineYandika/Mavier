@@ -1,5 +1,6 @@
 #include "difficulty.hpp"
 #include "json_mini.hpp"
+#include "osuapi.hpp"
 
 #include <windows.h>
 
@@ -284,7 +285,7 @@ TimedDifficulty compute_timed_difficulty_with_sc(
 ResolvedMetadata resolve_metadata_and_pp(
     const Beatmap& bm,
     const Replay& rep,
-    bool /*offline*/,
+    bool offline,
     TimedDifficulty& out_td
 ) {
     ResolvedMetadata meta;
@@ -294,12 +295,32 @@ ResolvedMetadata resolve_metadata_and_pp(
     meta.version = bm.version.empty() ? "Normal" : bm.version;
     meta.mod_badges = rep.mod_badges();
 
+    double api_sr = 0.0;
+    if (!offline) {
+        std::string md5 = !rep.beatmap_md5.empty() ? rep.beatmap_md5 : bm.md5_hash;
+        ApiBeatmapInfo api = fetch_beatmap_api_metadata(md5, rep.mods, offline);
+        if (api.ok) {
+            if (!api.title_unicode.empty()) meta.title_unicode = api.title_unicode;
+            if (!api.artist_unicode.empty()) meta.artist_unicode = api.artist_unicode;
+            if (!api.creator.empty()) meta.creator = api.creator;
+            if (!api.version.empty()) meta.version = api.version;
+            if (api.star_rating > 0.0) api_sr = api.star_rating;
+            meta.from_api = true;
+        }
+    }
+
     double sc_pp = 0.0;
     bool used_sc = false;
-    out_td = compute_timed_difficulty_with_sc(bm, rep, 64, 0.0, sc_pp, used_sc);
-    meta.star_rating = out_td.final_sr;
-    meta.pp_achieved = sc_pp;
-    meta.from_api = false;
+    out_td = compute_timed_difficulty_with_sc(bm, rep, 64, api_sr, sc_pp, used_sc);
+    meta.star_rating = (api_sr > 0.0 && !used_sc) ? api_sr : out_td.final_sr;
+    if (used_sc && sc_pp >= 0.0) {
+        meta.pp_achieved = sc_pp;
+    } else {
+        meta.pp_achieved = std::round(calculate_mania_pp_from_counts(
+            meta.star_rating, rep.count_geki, rep.count_300, rep.count_katu,
+            rep.count_100, rep.count_50, rep.count_miss, rep.mods
+        ) * 100.0) / 100.0;
+    }
     return meta;
 }
 

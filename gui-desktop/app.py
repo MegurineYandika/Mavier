@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import psutil
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QFont
+from PySide6.QtCore import QSize, Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -484,6 +484,33 @@ class RenderWorker(QThread):
                 pass
 
 
+ENDING_CATALOG = [
+    ("CLEAN & DATA-FIRST", [
+        ("n11", "N11: Modular Bento Grid", "★ Default Seimbang • Cocok All-Rounder & Showcase"),
+        ("n4", "N4: Minimalist Emerald Telemetry", "Clean Borderless • Strain Map Penuh"),
+        ("n2", "N2: osu!lazer Split Glass Cards", "Modern Kaca • Sorot Selisih VS Tengah"),
+    ]),
+    ("ANALYTICAL / TELEMETRY", [
+        ("n9", "N9: Strain Lead & Tug-of-War", "Analisis Teknis • Momentum & Bias Timing"),
+        ("n8", "N8: Vinyl Jacket & Studio Delta", "Nuansa Musik & Studio • Lollipop Delta"),
+        ("n3", "N3: Esports Matchup VS Bars", "Khusus Head-to-Head Match • 10 Metrik"),
+    ]),
+    ("BROADCAST & HYPE", [
+        ("n7", "N7: Cyber Broadcast + Skill Radar", "Turnamen Esports • Radar 5 Sumbu"),
+        ("n12", "N12: Holographic Trading Cards", "Cocok untuk Showcase YouTube & Foil"),
+        ("n10", "N10: Fighting Game KO + Upset", "Pertarungan Sengit & Rank Upset"),
+        ("n6", "N6: Cinematic Diagonal Split Poster", "Poster Dramatis • Tipografi Raksasa"),
+    ]),
+    ("COMPACT & CLASSIC", [
+        ("n5", "N5: Horizontal Stacked Distribution", "Paling Ringkas untuk Discord • Ratio Bar"),
+        ("n1", "N1: Zseiki Arena Dual Cards", "Konsisten HUD Design F Revised"),
+    ]),
+    ("UTILITY", [
+        ("n0", "N0: Off (Tanpa Ending Card)", "Gameplay Saja • Tanpa Layar Hasil"),
+    ]),
+]
+
+
 class DropZoneFrame(QFrame):
     files_dropped = Signal(list)
 
@@ -675,11 +702,57 @@ class MavierDesktopApp(QMainWindow):
         btn_r2.clicked.connect(self._browse_replay2)
         r2_row.addWidget(self.replay2_edit, 1)
         r2_row.addWidget(btn_r2)
-        db_lay.addWidget(r2_row)
+        db_lay.addLayout(r2_row)
 
         self.skin2_combo = QComboBox()
         self.skin2_combo.addItem("Skin P2: Same as P1", "")
         db_lay.addWidget(self.skin2_combo)
+
+        end_row = QHBoxLayout()
+        end_row.setSpacing(6)
+        self.ending_design_combo = QComboBox()
+        self.ending_design_combo.setIconSize(QSize(72, 40))
+        self.ending_design_combo.setMaxVisibleItems(14)
+        self._ending_tags: Dict[str, str] = {}
+        previews_dir = REPO_ROOT / "assets" / "ending_previews"
+        default_idx = 1
+        for cat_name, items in ENDING_CATALOG:
+            self.ending_design_combo.addItem(f"── {cat_name} ──", None)
+            hdr_idx = self.ending_design_combo.count() - 1
+            model_item = self.ending_design_combo.model().item(hdr_idx)
+            if model_item is not None:
+                model_item.setEnabled(False)
+            for code, title, tag in items:
+                self._ending_tags[code] = tag
+                thumb_p = previews_dir / f"{code}.png"
+                icon = QIcon(str(thumb_p)) if thumb_p.is_file() else QIcon()
+                self.ending_design_combo.addItem(icon, title, code)
+                if code == "n11":
+                    default_idx = self.ending_design_combo.count() - 1
+        self.ending_design_combo.setCurrentIndex(default_idx)
+        self.ending_design_combo.currentIndexChanged.connect(self._update_ending_preview)
+
+        self.ending_dur_spin = QDoubleSpinBox()
+        self.ending_dur_spin.setRange(0.0, 15.0)
+        self.ending_dur_spin.setSingleStep(0.5)
+        self.ending_dur_spin.setValue(4.5)
+        self.ending_dur_spin.setSuffix(" s")
+        end_row.addWidget(self.ending_design_combo, 1)
+        end_row.addWidget(self.ending_dur_spin)
+        db_lay.addLayout(end_row)
+
+        prev_row = QHBoxLayout()
+        prev_row.setSpacing(8)
+        self.lbl_ending_thumb = QLabel()
+        self.lbl_ending_thumb.setFixedSize(96, 54)
+        self.lbl_ending_thumb.setStyleSheet("border: 1px solid #2A3448; border-radius: 6px; background: #0D1018;")
+        self.lbl_ending_tag = QLabel()
+        self.lbl_ending_tag.setWordWrap(True)
+        self.lbl_ending_tag.setStyleSheet("color: #6EE7B7; font-size: 11px;")
+        prev_row.addWidget(self.lbl_ending_thumb)
+        prev_row.addWidget(self.lbl_ending_tag, 1)
+        db_lay.addLayout(prev_row)
+        self._update_ending_preview()
 
         dual_note = QLabel("Music-only audio (all hitsounds disabled) • Go / MercuryC")
         dual_note.setObjectName("Muted")
@@ -1148,6 +1221,8 @@ class MavierDesktopApp(QMainWindow):
             hit_lighting=self.chk_hit_lighting.isChecked(),
             lazer_windows=self.chk_lazer_windows.isChecked(),
             intro_duration=self.intro_dur_spin.value(),
+            ending_duration=self.ending_dur_spin.value(),
+            ending_design=str(self.ending_design_combo.currentData() or "n11"),
             show_ur_bar=self.chk_ur_bar.isChecked(),
             show_judgement_counter=self.chk_judge_cnt.isChecked(),
             show_early_late=self.chk_early_late.isChecked(),
@@ -1191,6 +1266,11 @@ class MavierDesktopApp(QMainWindow):
         self.chk_hit_lighting.setChecked(cfg.hit_lighting)
         self.chk_lazer_windows.setChecked(cfg.lazer_windows)
         self.intro_dur_spin.setValue(cfg.intro_duration)
+        self.ending_dur_spin.setValue(cfg.ending_duration)
+        for i in range(self.ending_design_combo.count()):
+            if self.ending_design_combo.itemData(i) == cfg.ending_design:
+                self.ending_design_combo.setCurrentIndex(i)
+                break
         self.chk_ur_bar.setChecked(cfg.show_ur_bar)
         self.chk_judge_cnt.setChecked(cfg.show_judgement_counter)
         self.chk_early_late.setChecked(cfg.show_early_late)
@@ -1327,6 +1407,16 @@ class MavierDesktopApp(QMainWindow):
                     sel2 = i
             self.skin2_combo.setCurrentIndex(sel2)
             self.skin2_combo.blockSignals(False)
+
+    def _update_ending_preview(self) -> None:
+        code = str(self.ending_design_combo.currentData() or "n11")
+        thumb_p = REPO_ROOT / "assets" / "ending_previews" / f"{code}.png"
+        if thumb_p.is_file():
+            pix = QPixmap(str(thumb_p)).scaled(96, 54, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            self.lbl_ending_thumb.setPixmap(pix)
+        else:
+            self.lbl_ending_thumb.clear()
+        self.lbl_ending_tag.setText(self._ending_tags.get(code, ""))
 
     def _on_dual_mode_toggled(self, checked: bool) -> None:
         self.dual_body.setVisible(checked)
@@ -1485,8 +1575,20 @@ class MavierDesktopApp(QMainWindow):
         artist = meta.get("artist_unicode") or "Unknown Artist"
         version = meta.get("version") or ""
         creator = meta.get("creator") or ""
+        prof = meta.get("player_profile") or {}
+        player_tag = meta.get("player_name") or ""
+        if prof.get("global_rank"):
+            player_tag += f" (#{int(prof['global_rank']):,}"
+            if prof.get("country_code"):
+                player_tag += f" {prof['country_code']}"
+            player_tag += ")"
+        elif prof.get("country_code"):
+            player_tag += f" [{prof['country_code']}]"
         self.lbl_title.setText(title)
-        self.lbl_sub.setText(f"{artist}  •  [{version}]  •  Mapped by {creator}")
+        sub_txt = f"{artist}  •  [{version}]  •  Mapped by {creator}"
+        if player_tag:
+            sub_txt += f"  •  {player_tag}"
+        self.lbl_sub.setText(sub_txt)
 
         kc = meta.get("key_count", 0)
         self.stat_keymode.setText(f"{kc}K" if kc else "--")

@@ -95,6 +95,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-lazer-windows") cfg.lazer_windows = false;
         else if (a == "--intro-duration") cfg.intro_duration = std::atof(next_s().c_str());
         else if (a == "--ending-duration") cfg.ending_duration = std::atof(next_s().c_str());
+        else if (a == "--ending-design") cfg.ending_design = next_s();
         else if (a == "--show-ur-bar") cfg.show_ur_bar = true;
         else if (a == "--no-show-ur-bar") cfg.show_ur_bar = false;
         else if (a == "--show-judgement-counter") cfg.show_judgement_counter = true;
@@ -132,6 +133,11 @@ int main(int argc, char** argv) {
 
     mc::TimedDifficulty timed_diff;
     mc::ResolvedMetadata meta = mc::resolve_metadata_and_pp(bm, rep, cli.offline, timed_diff);
+    mc::PlayerProfile prof1 = mc::fetch_player_profile(rep.player_name, cli.offline);
+    if (prof1.from_api) {
+        std::printf("[osuapi] P1=%s global_rank=#%d country=%s(#%d) profile_pp=%.0f\n",
+                    prof1.username.c_str(), prof1.global_rank, prof1.country_code.c_str(), prof1.country_rank, prof1.profile_pp);
+    }
     mc::SimTimeline sim = mc::simulate_replay(bm, rep, cfg.lazer_windows, cfg.score_mode);
     std::printf("[score-check] mode=%s sim_score=%d osr_score=%u diff=%+d sim_acc=%.2f%%\n",
                 sim.score_mode.c_str(), sim.final_score, rep.total_score,
@@ -147,7 +153,8 @@ int main(int argc, char** argv) {
         video_end_map_ms = std::min(full_end_map_ms, full_start_map_ms + cfg.end_seconds * 1000.0 * rate);
     }
     double total_video_sec = std::max(1.0, ((video_end_map_ms - video_start_map_ms) / rate) / 1000.0);
-    if (cfg.ending_duration > 0.0 && video_end_map_ms >= bm.last_object_time + 1000.0) {
+    if (cfg.ending_duration > 0.0 && video_end_map_ms >= bm.last_object_time + 1000.0 &&
+        (cli.replay2_path.empty() || cfg.ending_design != "n0")) {
         total_video_sec += cfg.ending_duration;
     }
     if (cli.max_seconds > 0.0) {
@@ -163,6 +170,11 @@ int main(int argc, char** argv) {
         }
         mc::TimedDifficulty td2;
         mc::ResolvedMetadata meta2 = mc::resolve_metadata_and_pp(bm, rep2, cli.offline, td2);
+        mc::PlayerProfile prof2 = mc::fetch_player_profile(rep2.player_name, cli.offline);
+        if (prof2.from_api) {
+            std::printf("[osuapi] P2=%s global_rank=#%d country=%s(#%d) profile_pp=%.0f\n",
+                        prof2.username.c_str(), prof2.global_rank, prof2.country_code.c_str(), prof2.country_rank, prof2.profile_pp);
+        }
         mc::SimTimeline sim2 = mc::simulate_replay(bm, rep2, cfg.lazer_windows, cfg.score_mode);
         std::printf("[score-check] P2 mode=%s sim_score=%d osr_score=%u diff=%+d sim_acc=%.2f%%\n",
                     sim2.score_mode.c_str(), sim2.final_score, rep2.total_score,
@@ -182,7 +194,7 @@ int main(int argc, char** argv) {
         double init_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_init_start).count();
         mc::RenderStats stats;
         bool ok = mc::render_compare_video(
-            bm, rep, rep2, sim, sim2, skin, *sk2_ptr, meta, meta2, timed_diff, td2,
+            bm, rep, rep2, sim, sim2, skin, *sk2_ptr, meta, meta2, prof1, prof2, timed_diff, td2,
             audio_wav, cli.out_path, video_start_map_ms, total_video_sec, cfg, stats, err
         );
         if (!audio_wav.empty()) {
@@ -210,7 +222,7 @@ int main(int argc, char** argv) {
     double init_sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_init_start).count();
 
     mc::RenderStats stats;
-    bool ok = mc::render_video(bm, rep, sim, skin, meta, timed_diff, audio_wav, cli.out_path, video_start_map_ms, total_video_sec, cfg, stats, err);
+    bool ok = mc::render_video(bm, rep, sim, skin, meta, prof1, timed_diff, audio_wav, cli.out_path, video_start_map_ms, total_video_sec, cfg, stats, err);
     if (!audio_wav.empty()) {
         std::error_code ec;
         fs::remove(fs::path(audio_wav), ec);

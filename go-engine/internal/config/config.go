@@ -44,6 +44,7 @@ type RenderConfig struct {
 	// Modular HUD & Intro
 	IntroDuration        float64 `json:"intro_duration"`
 	EndingDuration       float64 `json:"ending_duration"`
+	EndingDesign         string  `json:"ending_design"`
 	ShowURBar            bool    `json:"show_ur_bar"`
 	ShowJudgementCounter bool    `json:"show_judgement_counter"`
 	ShowEarlyLate        bool    `json:"show_early_late"`
@@ -82,6 +83,7 @@ func Default() RenderConfig {
 		ScoreMode:            "auto",
 		IntroDuration:        4.0,
 		EndingDuration:       4.5,
+		EndingDesign:         "n11",
 		ShowURBar:            true,
 		ShowJudgementCounter: true,
 		ShowEarlyLate:        true,
@@ -200,6 +202,29 @@ func (c *RenderConfig) Clamp() {
 	default:
 		c.ScoreMode = "auto"
 	}
+	c.EndingDesign = NormalizeEndingDesign(c.EndingDesign)
+}
+
+// NormalizeEndingDesign maps n0..n12 / 0..12 / design_1..design_12 into canonical "n0".."n12".
+func NormalizeEndingDesign(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return "n11"
+	}
+	if s == "off" || s == "none" || s == "0" || s == "n0" || s == "design_0" {
+		return "n0"
+	}
+	s = strings.TrimPrefix(s, "design_")
+	s = strings.TrimPrefix(s, "n")
+	if v, err := strconv.Atoi(s); err == nil {
+		if v == 0 {
+			return "n0"
+		}
+		if v >= 1 && v <= 12 {
+			return "n" + strconv.Itoa(v)
+		}
+	}
+	return "n11"
 }
 
 // ParseTimeSpec parses "MM:SS", "HH:MM:SS", or decimal seconds (e.g. "42.5").

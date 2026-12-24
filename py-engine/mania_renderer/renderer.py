@@ -35,7 +35,7 @@ from .intro import (
     render_progress_ring_disc,
     render_top_left_header,
 )
-from .osuapi import ResolvedMetadata
+from .osuapi import PlayerProfile, ResolvedMetadata
 from .replay import Replay
 from .simulation import SimTimeline
 from .skin import SkinTextures
@@ -217,6 +217,7 @@ def render_video(
     total_video_sec: float = 10.0,
     assets_dir: Optional[Path] = None,
     no_audio: bool = False,
+    player_profile: Optional[PlayerProfile] = None,
 ) -> RenderStats:
     width = cfg.width
     height = cfg.height
@@ -225,7 +226,7 @@ def render_video(
     out_file = Path(out_path).resolve()
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
-    intro_img = render_intro_card(meta, assets_dir=assets_dir)
+    intro_img = render_intro_card(meta, assets_dir=assets_dir, player_profile=player_profile)
     ending_img = render_ending_card(meta, replay, assets_dir=assets_dir)
     glyph_atlas = build_hud_glyph_atlas(assets_dir=assets_dir)
     ring_disc_img = render_progress_ring_disc(82)

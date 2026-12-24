@@ -95,8 +95,9 @@ type ObjectState struct {
 	PressTime      float64
 	HasReleaseTime bool
 	ReleaseTime    float64
-	Judged         bool
-	Missed         bool
+	Judged           bool
+	Missed           bool
+	HeadMissed       bool
 	Holding          bool
 	Dropped          bool
 	HasMissingTime   bool
@@ -386,11 +387,18 @@ func SimulateReplayWithMode(bm *beatmap.Beatmap, rep *replay.Replay, lazerWindow
 				if isSplitLN {
 					// TailNote.RELEASE_WINDOW_LENIENCE = 1.5 (DrawableHoldNoteTail.cs:58-60)
 					j = judgeError(tailErr/1.5, hw)
+					if (st.Dropped || st.HeadMissed) && j != "0" && j != "50" {
+						j = "50"
+					}
 				} else {
-					combined := (math.Abs(st.HeadError) + tailErr/1.5) * 0.5
+					// osu!stable ScoreV1 averages raw |headErr| and |tailErr| without /1.5 (verified N=150)
+					combined := (math.Abs(st.HeadError) + tailErr) * 0.5
 					j = judgeError(combined, hw)
 				}
 				st.Judged = true
+				if j == "0" {
+					st.Missed = true
+				}
 				st.Holding = false
 				st.HasHitTime = true
 				st.HitTime = tNow
@@ -411,7 +419,7 @@ func SimulateReplayWithMode(bm *beatmap.Beatmap, rep *replay.Replay, lazerWindow
 				st.HasMissingTime = true
 				st.MissingStartTime = tNow
 				st.Judged = true
-				if tNow >= obj.EndTime-hw.WMiss*2.0 {
+				if !isSplitLN && tNow >= obj.EndTime-hw.WMiss*2.0 {
 					hitEvents = append(hitEvents, HitEvent{
 						TimeMs:    tNow,
 						Column:    col,
@@ -431,21 +439,32 @@ func SimulateReplayWithMode(bm *beatmap.Beatmap, rep *replay.Replay, lazerWindow
 				}
 			}
 			activeHold[col] = -1
-		} else if tNow > obj.EndTime+hw.WMiss*1.5 {
-			st.Judged = true
-			st.Holding = false
-			st.HasHitTime = true
-			st.HitTime = obj.EndTime + hw.WMiss*1.5
-			st.HasReleaseTime = true
-			st.ReleaseTime = st.HitTime
-			hitEvents = append(hitEvents, HitEvent{
-				TimeMs:    st.HitTime,
-				Column:    col,
-				Judgement: "50",
-				ErrorMs:   hw.WMiss * 1.5,
-				IsHoldEnd: true,
-			})
-			activeHold[col] = -1
+		} else {
+			overLim := hw.WMiss * 1.5
+			if isSplitLN {
+				overLim = hw.W50 * 1.5
+			}
+			if tNow > obj.EndTime+overLim {
+				st.Judged = true
+				st.Holding = false
+				st.HasHitTime = true
+				st.HitTime = obj.EndTime + overLim
+				st.HasReleaseTime = true
+				st.ReleaseTime = st.HitTime
+				oj := "50"
+				if isSplitLN {
+					oj = "0"
+					st.Missed = true
+				}
+				hitEvents = append(hitEvents, HitEvent{
+					TimeMs:    st.HitTime,
+					Column:    col,
+					Judgement: oj,
+					ErrorMs:   overLim,
+					IsHoldEnd: true,
+				})
+				activeHold[col] = -1
+			}
 		}
 	}
 
@@ -569,6 +588,9 @@ func SimulateReplayWithMode(bm *beatmap.Beatmap, rep *replay.Replay, lazerWindow
 							st.PressTime = t
 							if isSplitLN {
 								hj := judgeError(math.Abs(dt), hw)
+								if hj == "0" {
+									st.HeadMissed = true
+								}
 								hitEvents = append(hitEvents, HitEvent{
 									TimeMs:    t,
 									Column:    col,
@@ -583,6 +605,9 @@ func SimulateReplayWithMode(bm *beatmap.Beatmap, rep *replay.Replay, lazerWindow
 							st.Judged = true
 							st.HasHitTime = true
 							st.HitTime = t
+							if j == "0" {
+								st.Missed = true
+							}
 							hitEvents = append(hitEvents, HitEvent{
 								TimeMs:    t,
 								Column:    col,
@@ -737,7 +762,7 @@ func SimulateReplayWithMode(bm *beatmap.Beatmap, rep *replay.Replay, lazerWindow
 		var liveScore int
 		var acc float64
 		if isSplitLN {
-			// Exact osu!mania ScoreV2 / Lazer ManiaScoreProcessor formula
+			// osu!stable ScoreV2 uses 200k combo + 800k acc; Lazer uses 150k + 850k
 			accNum := 305.0*float64(c300g) + 300.0*float64(c300) + 200.0*float64(c200) + 100.0*float64(c100) + 50.0*float64(c50)
 			accNorm := accNum / (305.0 * float64(done))
 			acc = accNorm * 100.0
@@ -754,9 +779,16 @@ func SimulateReplayWithMode(bm *beatmap.Beatmap, rep *replay.Replay, lazerWindow
 			}
 			comboProg := cumComboScoreV2 / maxComboScoreTotal
 			accProg := float64(done) / float64(totalNotes)
-			rawScore := 150000.0*comboProg + 850000.0*math.Pow(accNorm, 2.0+2.0*accNorm)*accProg
+			wCombo, wAcc := 200000.0, 800000.0
+			if mode == "lazer" {
+				wCombo, wAcc = 150000.0, 850000.0
+			}
+			rawScore := wCombo*comboProg + wAcc*math.Pow(accNorm, 2.0+2.0*accNorm)*accProg
 			liveScore = int(math.Round(rawScore * modMult))
 		} else {
+			if combo > 0 && combo%384 == 0 {
+				bonus = 100.0
+			}
 			bonus = math.Max(0.0, math.Min(100.0, bonus+hb-hpun))
 			scoreF += (500000.0*modMult/float64(totalNotes))*(hv/320.0) +
 				(500000.0*modMult/float64(totalNotes))*(hbv*math.Sqrt(bonus)/320.0)

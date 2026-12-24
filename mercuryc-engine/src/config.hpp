@@ -40,6 +40,7 @@ struct RenderConfig {
     // Modular HUD & Intro
     double intro_duration = 4.0;
     double ending_duration = 4.5;
+    std::string ending_design = "n11";
     bool show_ur_bar = true;
     bool show_judgement_counter = true;
     bool show_early_late = true;

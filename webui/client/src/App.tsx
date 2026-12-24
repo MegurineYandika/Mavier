@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import PlayfieldPreview from './PlayfieldPreview';
+import EndingDesignPicker from './EndingDesignPicker';
 import {
   DEFAULT_PROFILE,
   type EngineMode,
@@ -972,6 +973,12 @@ export default function App() {
                           </option>
                         ))}
                       </select>
+                      <EndingDesignPicker
+                        value={profile.ending_design}
+                        duration={profile.ending_duration}
+                        onChangeDesign={(code) => updateProfile('ending_design', code)}
+                        onChangeDuration={(dur) => updateProfile('ending_duration', dur)}
+                      />
                     </div>
                   )}
 
@@ -1623,6 +1630,23 @@ export default function App() {
                 </div>
               </div>
 
+              <div className="rounded-xl bg-[#0e1322] border border-[#293352] p-3 space-y-2">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="font-bold text-white">Dual Ending Screen Preset &amp; Preview</span>
+                  <span className="font-mono text-emerald-300 font-bold uppercase">
+                    {profile.ending_design === 'n0' || profile.ending_duration <= 0
+                      ? 'OFF'
+                      : `${profile.ending_design} • ${profile.ending_duration.toFixed(1)}s`}
+                  </span>
+                </div>
+                <EndingDesignPicker
+                  value={profile.ending_design}
+                  duration={profile.ending_duration}
+                  onChangeDesign={(code) => updateProfile('ending_design', code)}
+                  onChangeDuration={(dur) => updateProfile('ending_duration', dur)}
+                />
+              </div>
+
               <div className="space-y-2">
                 {([
                   { key: 'show_score_acc', title: 'Score & Accuracy Counter', desc: 'Top-right score readout and live accuracy %' },
@@ -1733,8 +1757,20 @@ export default function App() {
               </div>
               <div className="rounded-xl bg-[#0d101a]/80 border border-[#232c48] p-2.5">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Player / Objects</div>
-                <div className="text-xs font-bold text-slate-200 mt-1 truncate">
-                  {meta?.player_name || '--'} {meta?.object_count ? `(${meta.object_count})` : ''}
+                <div className="flex items-center gap-1.5 mt-1 min-w-0">
+                  {meta?.player_profile?.flag_url ? (
+                    <img
+                      src={meta.player_profile.flag_url}
+                      alt={meta.player_profile.country_code || ''}
+                      title={meta.player_profile.country_name || meta.player_profile.country_code}
+                      className="h-3.5 w-5 rounded-[2px] object-cover shrink-0 border border-slate-700"
+                    />
+                  ) : null}
+                  <span className="text-xs font-bold text-slate-200 truncate">
+                    {meta?.player_name || '--'}
+                    {meta?.player_profile?.global_rank ? ` (#${meta.player_profile.global_rank.toLocaleString()})` : ''}
+                    {meta?.object_count ? ` • ${meta.object_count}` : ''}
+                  </span>
                 </div>
               </div>
             </div>

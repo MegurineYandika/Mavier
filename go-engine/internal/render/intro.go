@@ -212,6 +212,10 @@ func drawTextLine(img *image.RGBA, face font.Face, text string, x, baselineY int
 }
 
 func RenderIntroCard(meta osuapi.ResolvedMetadata, regFontData, boldFontData []byte) *image.RGBA {
+	return RenderIntroCardWithProfile(meta, osuapi.PlayerProfile{}, regFontData, boldFontData)
+}
+
+func RenderIntroCardWithProfile(meta osuapi.ResolvedMetadata, prof osuapi.PlayerProfile, regFontData, boldFontData []byte) *image.RGBA {
 	const width = 860
 	const height = 230
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
@@ -289,6 +293,40 @@ func RenderIntroCard(meta osuapi.ResolvedMetadata, regFontData, boldFontData []b
 		drawRoundedBox(img, curX, pillY, curX+mw, pillY+pillH, 10, bgC, bdC, 2)
 		drawTextLine(img, fBadge, mod, curX+12, pillY+29, txC)
 		curX += mw + 8
+	}
+
+	if prof.Username != "" && (prof.GlobalRank > 0 || prof.CountryCode != "") {
+		tagParts := prof.Username
+		if prof.GlobalRank > 0 {
+			tagParts += "  #" + osuapi.FormatWithCommas(prof.GlobalRank)
+		}
+		if prof.CountryCode != "" {
+			tagParts += " [" + prof.CountryCode + "]"
+		}
+		maxAvail := width - 24 - curX - 8
+		if maxAvail >= 160 {
+			fSmall := newFace(regFontData, 17)
+			if fSmall != nil {
+				defer fSmall.Close()
+				flagSpace := 0
+				if prof.Flag != nil {
+					flagSpace = 32
+				}
+				txt := truncateText(fSmall, tagParts, maxAvail-24-flagSpace)
+				tw := measureW(fSmall, txt)
+				pw := tw + 24 + flagSpace
+				px0 := width - 22 - pw
+				if px0 >= curX+8 {
+					drawRoundedBox(img, px0, pillY, width-22, pillY+pillH, 10, color.RGBA{20, 26, 42, 220}, color.RGBA{95, 130, 185, 175}, 1)
+					txStart := px0 + 12
+					if prof.Flag != nil {
+						drawRoundedFlag(img, prof.Flag, px0+10, pillY+13, 24, 16)
+						txStart = px0 + 40
+					}
+					drawTextLine(img, fSmall, txt, txStart, pillY+28, color.RGBA{215, 235, 255, 245})
+				}
+			}
+		}
 	}
 
 	return img
